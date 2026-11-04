@@ -39,6 +39,7 @@ export const students = sqliteTable("students", {
   password: text("password"), // set by the student on first login
   role: text("role").notNull().default("student"),
   active: integer("active", { mode: "boolean" }).notNull().default(true),
+  lastLoginAt: timestamp("last_login_at"), // when they last signed in; null = never
   createdAt: timestamp("created_at").notNull().$defaultFn(() => new Date()),
 });
 

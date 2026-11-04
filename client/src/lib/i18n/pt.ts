@@ -82,7 +82,11 @@ export const pt: Translation = {
     allStudents: "Todos os alunos",
     noStudents: "Não foram encontrados alunos",
     passwordSet: "Palavra-passe definida",
-    noPassword: "Sem palavra-passe",
+    noPassword: "Ainda sem palavra-passe",
+    lastLoggedIn: (when: string) => `Última entrada a ${when}`,
+    neverLoggedIn: "Nunca entrou",
+    loginSummary: (loggedIn: number, total: number, noPassword: number) =>
+      `${loggedIn} de ${total} já entraram · ${noPassword} ainda sem palavra-passe`,
 
     studentAdded: "Aluno adicionado",
     studentNotAdded: "O aluno não foi adicionado",

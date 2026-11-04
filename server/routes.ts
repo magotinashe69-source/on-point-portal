@@ -715,6 +715,7 @@ export async function registerRoutes(
       // A scan makes you the pupil and nothing else. Any teacher session on
       // this browser is dropped rather than carried alongside.
       await setSessionRole(req, { studentId: student.id });
+      await storage.recordStudentLogin(student.id); // for the teacher's register
 
       const { password: _pw, ...safeStudentRow } = student;
       res.json({ success: true, student: safeStudentRow });
@@ -805,6 +806,7 @@ export async function registerRoutes(
       // CLAUDE.md.
       if (!student.password) {
         await storage.updateStudentPassword(student.id, password);
+        await storage.recordStudentLogin(student.id); // for the teacher's register
         const updatedStudent = await storage.getStudent(student.id);
         await setSessionRole(req, { studentId: student.id });
         res.json({ success: true, student: safe(updatedStudent), isFirstLogin: true });
@@ -819,6 +821,9 @@ export async function registerRoutes(
       }
 
       await setSessionRole(req, { studentId: student.id });
+      // Recorded only for the pupil's OWN sign-in. The master password above
+      // is the school looking in, and must not make a pupil look active.
+      await storage.recordStudentLogin(student.id);
       res.json({ success: true, student: safe(student) });
     } catch (error) {
       console.error("Student login error:", error);
@@ -1437,9 +1442,13 @@ export async function registerRoutes(
   // -------------------------------------------------------------------------
 
   /** A stored password must never leave the server, whoever is asking. */
-  function safeStudent<T extends Record<string, any>>(s: T): Omit<T, "password"> {
-    const { password: _pw, ...rest } = s;
-    return rest as Omit<T, "password">;
+  // The password itself never leaves the server, but whether there IS one
+  // does: the register shows "Password set" / "No password yet" from it. The
+  // screen used to read `student.password`, which this function had already
+  // removed, so every pupil showed "No Password" whether or not they had one.
+  function safeStudent<T extends Record<string, any>>(s: T): Omit<T, "password"> & { hasPassword: boolean } {
+    const { password, ...rest } = s;
+    return { ...(rest as Omit<T, "password">), hasPassword: Boolean(password) };
   }
   const safeStudents = <T extends Record<string, any>>(list: T[]) => list.map(safeStudent);
 

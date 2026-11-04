@@ -686,6 +686,67 @@ async function main() {
     "the register the teacher's screen loads carries no codes and no hashes", `status ${register.status}`);
 
   // =======================================================================
+  section("Spaces and capitals in a name, and the register showing who has signed in");
+  // =======================================================================
+  //
+  // A real pupil was refused on her first sign-in because her name did not
+  // match character for character: only the ends of a name were trimmed, so
+  // one extra space in the middle (typed by the pupil, or by the teacher when
+  // adding her) meant "name and password do not match" for ever. And the
+  // register showed "No Password" for every pupil, because it read a field
+  // the server had (rightly) removed.
+
+  const registerRow = async (id: number): Promise<any> => {
+    const list = await (await fetch(`${BASE}/api/students`, { headers: { Cookie: teacherIn.cookie } })).json();
+    return (Array.isArray(list) ? list : []).find((s: any) => s.id === id);
+  };
+
+  const spacedName = `Spacing  Child ${stamp} `; // double space and a trailing one, as a teacher might type it
+  const spaced = await post("/api/students", {
+    studentId: `SECSP-${stamp}`, fullName: spacedName, gender: "Female", form: "Stage 3",
+  }, teacherIn.cookie);
+  const spacedId = spaced.body?.student?.id;
+  if (spacedId) onCleanup(`pupil ${spacedId}`, () => storage.deleteStudent(spacedId));
+  check(!!spacedId, "a pupil is added with an awkwardly spaced name (the checks below need them)", JSON.stringify(spaced.body));
+
+  const rowBefore = spacedId ? await registerRow(spacedId) : undefined;
+  check(rowBefore?.hasPassword === false && rowBefore?.lastLoginAt == null && !("password" in (rowBefore ?? {})),
+    "the register says they have no password yet and have never signed in, without sending any password",
+    JSON.stringify({ hasPassword: rowBefore?.hasPassword, lastLoginAt: rowBefore?.lastLoginAt }));
+
+  const SPACED_PW = `spaced-${stamp}`;
+  const messy = await post("/api/auth/student/login",
+    { fullName: `  SPACING   child ${stamp}  `, password: SPACED_PW });
+  check(messy.body?.success === true && messy.body?.isFirstLogin === true,
+    "their name typed with different spacing and capitals signs them in on the FIRST try, saving the password",
+    JSON.stringify(messy.body?.code ?? messy.body?.success));
+
+  const rowAfter = spacedId ? await registerRow(spacedId) : undefined;
+  check(rowAfter?.hasPassword === true, "the register now says their password is set");
+  check(typeof rowAfter?.lastLoginAt === "string" && !Number.isNaN(Date.parse(rowAfter.lastLoginAt)),
+    "and shows when they last signed in", String(rowAfter?.lastLoginAt));
+
+  const normal = await post("/api/auth/student/login",
+    { fullName: `Spacing Child ${stamp}`, password: SPACED_PW });
+  check(normal.body?.success === true && normal.body?.isFirstLogin !== true,
+    "next time they sign in the ordinary way with that password");
+  const notTheirs = await post("/api/auth/student/login",
+    { fullName: `spacing child ${stamp}`, password: `${SPACED_PW}-x` });
+  check(notTheirs.body?.success !== true, "and a different password is still refused");
+
+  // A pupil who has LEFT, with the very same name, must not block the one who
+  // is still here. They used to: two full-name matches meant neither opened.
+  const leaver = await storage.createStudent({
+    studentId: `SECLV-${stamp}`, fullName: `Spacing Child ${stamp}`, gender: "Female", form: "Form 1",
+  } as any);
+  onCleanup(`pupil ${leaver.id}`, () => storage.deleteStudent(leaver.id));
+  await storage.updateStudent(leaver.id, { active: false });
+  const withLeaver = await post("/api/auth/student/login",
+    { fullName: `Spacing Child ${stamp}`, password: SPACED_PW });
+  check(withLeaver.body?.success === true && withLeaver.body?.student?.id === spacedId,
+    "a pupil who has left with the same name does not block the one still here");
+
+  // =======================================================================
   section("A login always starts a new session");
   // =======================================================================
   //
@@ -797,6 +858,10 @@ async function main() {
   check(madeOnScreen?.password == null, "with no password on the account yet");
   check(!(await screens.exists("dialog-first-login-codes")),
     "and the teacher is shown no code to write down");
+  const onScreenId = madeOnScreen?.id;
+  check(!!onScreenId && (await screens.textOf(`badge-password-${onScreenId}`)) === "No password yet"
+      && (await screens.textOf(`last-login-${onScreenId}`)) === "Never logged in",
+    "the register shows them as \"No password yet\" and \"Never logged in\"");
 
   // --- The child signs in with their name and a password, and is in ---
   // Forget whoever this browser remembers first, or the login page sends us
@@ -821,6 +886,24 @@ async function main() {
     { fullName: screenName, password: `again-${stamp}-pw` });
   check(claimAfter.body?.success !== true,
     "while a different password cannot take the account over");
+
+  // --- Back on the teacher's register, the status has changed ---
+  await screens.waitFor(`localStorage.clear(); return true`, "the browser to forget its logins");
+  await screens.goto(`${BASE}/teacher/login`);
+  await screens.waitForTestId("input-email");
+  await screens.fill("input-email", TEACHER.email);
+  await screens.fill("input-password", TEACHER.password);
+  await screens.click("button-login");
+  await screens.waitFor(`return location.pathname === "/teacher/dashboard"`, "the teacher dashboard to open again");
+  await screens.goto(`${BASE}/teacher/students`);
+  await screens.waitForTestId(`badge-password-${onScreenId}`);
+  check((await screens.textOf(`badge-password-${onScreenId}`)) === "Password set",
+    "the teacher's register now shows that child as \"Password set\"",
+    await screens.textOf(`badge-password-${onScreenId}`));
+  check((await screens.textOf(`last-login-${onScreenId}`)).startsWith("Last logged in "),
+    "and when they last logged in", await screens.textOf(`last-login-${onScreenId}`));
+  check(/\d+ of \d+ have logged in/.test(await screens.textOf("login-summary")),
+    "with a count at the top of who has logged in", await screens.textOf("login-summary"));
 }
 
 void runCheck(main, () => {
