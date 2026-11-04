@@ -221,6 +221,9 @@ const STUDENTS_ADDED_COLUMNS: { name: string; type: string }[] = [
   // Card login needs a way to stop a card working. Defaults true so every
   // pupil already on the register keeps working exactly as before.
   { name: "active", type: "BOOLEAN NOT NULL DEFAULT true" },
+  // When the pupil last signed in, for the teacher's register. Nullable with
+  // no default: every pupil already there reads "never", and no row is touched.
+  { name: "last_login_at", type: "TIMESTAMP" },
 ];
 
 // Columns added to teachers for staff roles. All three are nullable with NO

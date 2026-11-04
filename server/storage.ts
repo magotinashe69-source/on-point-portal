@@ -1,6 +1,15 @@
 import { eq, and, inArray, or, isNull, desc, gte, lte } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { hashPassword } from "./passwords";
+
+/**
+ * A name the way login compares it: no spaces at the ends, every run of spaces
+ * (or tabs, or a non-breaking space pasted from WhatsApp) squeezed down to one,
+ * and all lower case. "  RUVARASHE   Pfidze" and "Ruvarashe Pfidze" are equal.
+ */
+export function normaliseName(name: string): string {
+  return name.trim().replace(/\s+/g, " ").toLowerCase();
+}
 // The database connection AND the table objects come from ./db, which picks
 // the right database (SQLite or PostgreSQL) at runtime.
 import {
@@ -68,6 +77,7 @@ export interface IStorage {
   getStudentByStudentId(studentId: string): Promise<Student | undefined>;
   getStudentByQrCode(qrCode: string): Promise<Student | undefined>;
   getStudentByName(name: string): Promise<Student | undefined>;
+  recordStudentLogin(id: number): Promise<void>;
   getAllStudents(): Promise<Student[]>;
   getStudentsByForm(form: string): Promise<Student[]>;
   createStudent(student: InsertStudent): Promise<Student>;
@@ -277,16 +287,28 @@ export class DatabaseStorage implements IStorage {
     // "tendai" used to open whichever came first in the table — the wrong
     // child's account, or worse, set that child's first password. Two pupils
     // with the same FULL name match neither, and sign in by card instead.
-    const wanted = name.trim().toLowerCase();
-    const allStudents = await db.select().from(students);
+    //
+    // Forgiving about spacing and capitals, on BOTH sides: "ruvarashe  pfidze "
+    // finds "Ruvarashe Pfidze", and so does a name the teacher typed with a
+    // double space. Only the trimmed ends used to be ignored, so one extra space
+    // in the middle meant "name and password do not match" for ever.
+    //
+    // Only ACTIVE pupils are matched. A pupil who has left cannot sign in
+    // anyway, and counting them meant a leaver with the same name could block
+    // a current pupil from ever signing in.
+    const wanted = normaliseName(name);
+    const activeStudents = (await db.select().from(students)).filter(s => s.active);
 
-    const byFullName = allStudents.filter(s => s.fullName.trim().toLowerCase() === wanted);
+    const byFullName = activeStudents.filter(s => normaliseName(s.fullName) === wanted);
     if (byFullName.length > 0) return byFullName.length === 1 ? byFullName[0] : undefined;
 
-    const byFirstName = allStudents.filter(s =>
-      s.active && s.fullName.trim().toLowerCase().split(" ")[0] === wanted
-    );
+    const byFirstName = activeStudents.filter(s => normaliseName(s.fullName).split(" ")[0] === wanted);
     return byFirstName.length === 1 ? byFirstName[0] : undefined;
+  }
+
+  /** Note that this pupil has just signed in, for the teacher's register. */
+  async recordStudentLogin(id: number): Promise<void> {
+    await db.update(students).set({ lastLoginAt: new Date() }).where(eq(students.id, id));
   }
 
   async getAllStudents(): Promise<Student[]> {

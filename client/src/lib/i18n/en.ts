@@ -119,8 +119,14 @@ export const en = {
     filterByForm: "Filter by form",
     allStudents: "All Students",
     noStudents: "No students found",
-    passwordSet: "Password Set",
-    noPassword: "No Password",
+    passwordSet: "Password set",
+    noPassword: "No password yet",
+    // Who has signed in. "Never logged in" covers pupils from before this was
+    // recorded too, so a teacher should read it as "not since then".
+    lastLoggedIn: (when: string) => `Last logged in ${when}`,
+    neverLoggedIn: "Never logged in",
+    loginSummary: (loggedIn: number, total: number, noPassword: number) =>
+      `${loggedIn} of ${total} have logged in · ${noPassword} with no password yet`,
 
     studentAdded: "Student added",
     studentNotAdded: "Student not added",

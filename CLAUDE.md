@@ -1660,6 +1660,33 @@ An unknown name, a pupil who has left and a wrong password all get
 list" for a stranger's name but "wrong password" for a real one, which let
 anybody find out which children are enrolled.
 
+### A name is matched forgivingly — spaces and capitals do not matter
+
+`getStudentByName()` compares names through `normaliseName()` in
+`server/storage.ts`: ends trimmed, every run of spaces squeezed to one, lower
+case — on the typed name AND the stored one, so a name the teacher typed with a
+double space still matches. Only the ends used to be trimmed, and one extra
+space in the middle meant a new pupil was told "name and password do not
+match" on their first sign-in, for ever. Only **active** pupils are matched,
+so a leaver with the same name cannot block a current pupil.
+
+A full name always wins over a first name. So where one pupil is registered as
+just "Ruvarashe" and another as "Ruvarashe Pfidze", typing "Ruvarashe" is the
+first pupil's account, and the second must type her full name.
+
+### Who has signed in — the register shows it
+
+`students.last_login_at` is set by `storage.recordStudentLogin()` on every
+successful sign-in by the pupil themselves (form or card), never by the master
+password. Nullable, no default: every pupil from before it existed reads "Never
+logged in", and no row was rewritten. The register is sent `hasPassword`
+(true/false) by `safeStudent()` — never the password — and Student Management
+shows "Password set" / "No password yet", "Last logged in …" / "Never logged
+in", and a count at the top. It used to read `student.password`, which the
+server had already stripped, so every pupil showed "No Password" whatever the
+truth. That one query re-reads on opening the screen and on returning to the
+tab, since the app otherwise caches for good.
+
 ### A first name two pupils share opens neither account
 
 `getStudentByName()` takes a full name outright, and a first name alone only
@@ -1865,7 +1892,10 @@ with what they typed.
 
 Finally the headers, and that the HTTPS redirect fires on a forwarded request
 but **not** on one that never went through a proxy — a health check must not
-bounce. 97 checks, and it needs a server running (`npm run dev`).
+bounce. It also proves a name typed with odd spacing and capitals signs a new
+pupil in first time, that a leaver with the same name does not block them, and
+— on screen — that the register goes from "No password yet" to "Password set"
+with a last-login time once the child signs in. 110 checks, and it needs a server running (`npm run dev`).
 
 ### Uploaded files
 

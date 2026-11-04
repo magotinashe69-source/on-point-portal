@@ -123,6 +123,10 @@ export const students = pgTable("students", {
   // there has to be a way to stop one working without erasing the child's
   // record. Existing rows default to active.
   active: boolean("active").notNull().default(true),
+  // When this pupil last signed in (form or card), so a teacher can see who
+  // has logged in. Null means "never", which is what every pupil from before
+  // this column existed reads. No default, so adding it rewrites nobody's row.
+  lastLoginAt: timestamp("last_login_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

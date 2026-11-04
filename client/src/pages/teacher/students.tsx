@@ -22,8 +22,13 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { ArrowLeft, PlusCircle, Pencil, Trash2, KeyRound, Loader2, Users, ClipboardPaste, QrCode, UserPlus, MessageSquare, Copy, Check } from "lucide-react";
 import logoPath from "@assets/logo.webp";
 import type { Student, Parent } from "@shared/schema";
+
+// A pupil as the register is sent them. The password itself never leaves the
+// server; `hasPassword` says whether there is one. (`lastLoginAt` is null for
+// a pupil who has never signed in, and arrives as text over JSON.)
+type RegisterStudent = Student & { hasPassword?: boolean };
 import type { WeeklyReport } from "@shared/weekly-report";
-import { serverMessage, useT } from "@/lib/i18n";
+import { longDate, serverMessage, useT } from "@/lib/i18n";
 
 // --- Bulk paste ---------------------------------------------------------
 // Enrolling a class means typing the same thing thirty times. Each line is one
@@ -133,8 +138,13 @@ export default function StudentManagement() {
     }
   }, [teacher, setLocation]);
 
-  const { data: students = [], isLoading, isError, error, refetch } = useQuery<Student[]>({
+  // Read fresh whenever this screen opens or the teacher comes back to the
+  // tab. The app caches everything for good by default, which would leave
+  // "No password yet" and "Never logged in" showing after a pupil had signed in.
+  const { data: students = [], isLoading, isError, error, refetch } = useQuery<RegisterStudent[]>({
     queryKey: ["/api/students"],
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
   });
 
   // Every parent account in the school, so each row can show whether that child
@@ -292,6 +302,10 @@ export default function StudentManagement() {
   const filteredStudents = students.filter(s => 
     filterForm === "all" || s.form === filterForm
   );
+
+  // The one-line answer to "who has logged in?", for the class on screen.
+  const loggedInCount = filteredStudents.filter(s => s.lastLoginAt).length;
+  const noPasswordCount = filteredStudents.filter(s => !s.hasPassword).length;
 
   const generateStudentId = () => {
     const form = FORM_ID_PREFIX[newStudent.form] || "F1";
@@ -625,6 +639,12 @@ export default function StudentManagement() {
               </Select>
             </div>
 
+            {!isLoading && !isError && filteredStudents.length > 0 && (
+              <p className="mb-4 text-sm font-medium" data-testid="login-summary">
+                {t.register.loginSummary(loggedInCount, filteredStudents.length, noPasswordCount)}
+              </p>
+            )}
+
             {isLoading ? (
               <div className="flex justify-center py-8">
                 <Loader2 className="h-8 w-8 animate-spin text-primary" />
@@ -650,11 +670,16 @@ export default function StudentManagement() {
                       </div>
                       <Badge variant="outline">{student.form}</Badge>
                       <Badge variant="secondary">{student.gender}</Badge>
-                      {student.password ? (
-                        <Badge className="bg-green-500">{t.register.passwordSet}</Badge>
+                      {student.hasPassword ? (
+                        <Badge className="bg-green-500" data-testid={`badge-password-${student.id}`}>{t.register.passwordSet}</Badge>
                       ) : (
-                        <Badge variant="outline">{t.register.noPassword}</Badge>
+                        <Badge variant="outline" data-testid={`badge-password-${student.id}`}>{t.register.noPassword}</Badge>
                       )}
+                      <span className="text-sm text-muted-foreground" data-testid={`last-login-${student.id}`}>
+                        {student.lastLoginAt
+                          ? t.register.lastLoggedIn(longDate(t, String(student.lastLoginAt)))
+                          : t.register.neverLoggedIn}
+                      </span>
                       {parentFor(student.id) && (
                         <Badge variant="secondary" data-testid={`badge-parent-${student.id}`}>
                           Parent account
