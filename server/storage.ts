@@ -14,7 +14,7 @@ export function normaliseName(name: string): string {
 // the right database (SQLite or PostgreSQL) at runtime.
 import {
   db,
-  teachers, students, parents, assignments, submissions, marks, resources, announcements, lessons, exportLogs, studentRewards, studentXp, studentStreaks, dreamWorld, penaltyBest, gamePlays, blasterBest, questionBank, certificates, reportSettings, reportComments,
+  teachers, students, parents, assignments, submissions, marks, resources, announcements, lessons, exportLogs, studentRewards, studentXp, studentStreaks, dreamWorld, penaltyBest, gamePlays, blasterBest, questionBank, certificates, reportSettings, reportComments, onlineLessons,
 } from "./db";
 // The TypeScript types are the same for both databases, so they come from the shared schema.
 import {
@@ -27,6 +27,7 @@ import {
   type Resource, type InsertResource,
   type Announcement, type InsertAnnouncement,
   type Lesson, type InsertLesson,
+  type OnlineLesson, type InsertOnlineLesson,
   type ExportLog, type InsertExportLog,
   type StudentReward, type InsertStudentReward,
   type StudentXp, type InsertStudentXp,
@@ -40,6 +41,7 @@ import {
   type ReportSettingsRow, type ReportCommentRow, type InsertReportCommentRow,
 } from "@shared/schema";
 // The Question Bank's shapes and rules are pure, so they live in shared/.
+import type { OnlineLessonDetails } from "@shared/online-lessons";
 import {
   validateBankQuestion, DEFAULT_BANK_LIMIT,
   type BankFilters, type BankQuestion, type NewBankQuestion,
@@ -136,6 +138,13 @@ export interface IStorage {
   getLessons(filters?: { form?: string; subject?: string; type?: string }): Promise<Lesson[]>;
   createLesson(lesson: InsertLesson): Promise<Lesson>;
   deleteLesson(id: number): Promise<void>;
+
+  // Online lessons. There is deliberately no delete: a lesson is only ever cancelled.
+  getOnlineLesson(id: number): Promise<OnlineLesson | undefined>;
+  getOnlineLessonsForClasses(classes: string[]): Promise<OnlineLesson[]>;
+  createOnlineLesson(lesson: InsertOnlineLesson): Promise<OnlineLesson>;
+  updateOnlineLesson(id: number, details: OnlineLessonDetails): Promise<OnlineLesson | undefined>;
+  cancelOnlineLesson(id: number): Promise<OnlineLesson | undefined>;
 
   // Export Logs
   createExportLog(log: InsertExportLog): Promise<ExportLog>;
@@ -764,6 +773,70 @@ export class DatabaseStorage implements IStorage {
 
   async deleteLesson(id: number): Promise<void> {
     await db.delete(lessons).where(eq(lessons.id, id));
+  }
+
+  // Online lessons -----------------------------------------------------------
+  // There is no delete here, on purpose. A lesson that is not going ahead is
+  // cancelled, and the row stays as the record of what was planned.
+
+  async getOnlineLesson(id: number): Promise<OnlineLesson | undefined> {
+    const [lesson] = await db.select().from(onlineLessons).where(eq(onlineLessons.id, id));
+    return lesson || undefined;
+  }
+
+  /** Every online lesson for these classes, soonest first. No classes, no lessons. */
+  async getOnlineLessonsForClasses(classes: string[]): Promise<OnlineLesson[]> {
+    if (classes.length === 0) return [];
+    const rows = await db.select().from(onlineLessons).where(inArray(onlineLessons.form, classes));
+    // "2027-01-15 09:00" sorts correctly as plain text, so no date maths is needed.
+    return rows.sort((a, b) =>
+      `${a.lessonDate} ${a.startTime}`.localeCompare(`${b.lessonDate} ${b.startTime}`) || a.id - b.id);
+  }
+
+  async createOnlineLesson(lesson: InsertOnlineLesson): Promise<OnlineLesson> {
+    const now = new Date();
+    const [created] = await db
+      .insert(onlineLessons)
+      .values({ ...lesson, status: "scheduled", createdAt: now, updatedAt: now })
+      .returning();
+    return created;
+  }
+
+  /**
+   * Change the five details of a lesson that is still on the timetable.
+   *
+   * Only a SCHEDULED lesson is changed — the condition is in the update itself,
+   * so a lesson cancelled a moment ago cannot be edited back to life by a
+   * request that was already on its way. Returns undefined when nothing changed.
+   */
+  async updateOnlineLesson(id: number, details: OnlineLessonDetails): Promise<OnlineLesson | undefined> {
+    const [updated] = await db
+      .update(onlineLessons)
+      .set({
+        form: details.form,
+        subject: details.subject,
+        lessonDate: details.lessonDate,
+        startTime: details.startTime,
+        meetingLink: details.meetingLink,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(onlineLessons.id, id), eq(onlineLessons.status, "scheduled")))
+      .returning();
+    return updated || undefined;
+  }
+
+  /**
+   * Cancel a lesson: mark it cancelled and note when. Nothing is deleted.
+   * Cancelling one that is already cancelled leaves it exactly as it was.
+   */
+  async cancelOnlineLesson(id: number): Promise<OnlineLesson | undefined> {
+    const now = new Date();
+    const [cancelled] = await db
+      .update(onlineLessons)
+      .set({ status: "cancelled", cancelledAt: now, updatedAt: now })
+      .where(and(eq(onlineLessons.id, id), eq(onlineLessons.status, "scheduled")))
+      .returning();
+    return cancelled ?? (await this.getOnlineLesson(id));
   }
 
   // Export Logs

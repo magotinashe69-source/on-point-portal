@@ -20,6 +20,7 @@ import AssignmentDetail from "@/pages/teacher/assignment-detail";
 import MarkSubmission from "@/pages/teacher/mark-submission";
 import TeacherResources from "@/pages/teacher/resources";
 import TeacherLessons from "@/pages/teacher/lessons";
+import TeacherOnlineLessons from "@/pages/teacher/online-lessons";
 import StudentManagement from "@/pages/teacher/students";
 import TeacherReports from "@/pages/teacher/reports";
 import GradeBook from "@/pages/teacher/gradebook";
@@ -71,6 +72,7 @@ function Router() {
       <Route path="/teacher/mark/:id" component={MarkSubmission} />
       <Route path="/teacher/resources" component={TeacherResources} />
       <Route path="/teacher/lessons" component={TeacherLessons} />
+      <Route path="/teacher/online-lessons" component={TeacherOnlineLessons} />
       <Route path="/teacher/students" component={StudentManagement} />
       <Route path="/teacher/reports" component={TeacherReports} />
       <Route path="/teacher/gradebook" component={GradeBook} />

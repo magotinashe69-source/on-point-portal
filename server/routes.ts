@@ -37,6 +37,7 @@ import {
   validateBankQuestion, isDifficulty, isBankType,
   type BankType, type Difficulty,
 } from "@shared/question-bank";
+import { checkOnlineLesson, teacherClasses } from "@shared/online-lessons";
 import { buildCompletedWork, buildSubmissionReview, buildSupportReport } from "./parent-work";
 import { buildWhatsAppReport } from "@shared/weekly-report";
 import { awardXp, adjustXp, xpProgress, XP_PER_CORRECT, XP_COMPLETION_BONUS, XP_IMPROVEMENT_BONUS } from "./xp";
@@ -3898,6 +3899,129 @@ export async function registerRoutes(
       await storage.deleteLesson(lesson.id);
       res.json({ success: true });
     } catch (error) {
+      res.status(500).json({ success: false, ...say("serverError") });
+    }
+  });
+
+  // ─── Online lessons (Brick 1: teachers only) ────────────────────────────────
+  //
+  // A live Zoom or Google Meet lesson for one class. The rules, all enforced
+  // here on the server whatever the screen shows:
+  //
+  //   * Teachers only. A pupil or a parent gets nothing — learners see online
+  //     lessons in Brick 2, not before.
+  //   * A teacher works only with THEIR OWN classes: the ones ticked for them on
+  //     the Staff screen. Administrators too. A lesson in somebody else's class
+  //     is answered "not found", the same as one that does not exist.
+  //   * Only Zoom and Google Meet links are accepted (shared/online-lessons.ts).
+  //   * Nothing is ever deleted. There is no DELETE route: a lesson is cancelled.
+  //   * The author is the signed-in teacher, never an id sent by the browser.
+
+  /**
+   * The teacher and the classes they may use. Every route below calls
+   * requireTeacher() first — the guard check:security looks for by name — and
+   * then this, for the account itself. Read fresh on every request, so a class taken away on the Staff
+   * screen stops working at once.
+   */
+  async function onlineLessonTeacher(req: Request, res: Response): Promise<{ teacher: Teacher; classes: string[] } | null> {
+    const teacher = await signedInTeacher(req);
+    if (!teacher) {
+      // Only if the account was rejected between the two reads.
+      res.status(401).json({ success: false, ...say("notLoggedInTeacher"), redirect: "/teacher/login" });
+      return null;
+    }
+    return { teacher, classes: teacherClasses(teacher) };
+  }
+
+  /** A lesson in one of these classes, or null after answering 404. */
+  async function ownOnlineLesson(req: Request, res: Response, classes: string[]) {
+    const id = Number(req.params.id);
+    const lesson = Number.isInteger(id) && id > 0 ? await storage.getOnlineLesson(id) : undefined;
+    if (!lesson || !classes.includes(lesson.form)) {
+      res.status(404).json({ success: false, ...say("onlineLessonNotFound") });
+      return null;
+    }
+    return lesson;
+  }
+
+  // The teacher's classes, and every online lesson in them.
+  app.get("/api/online-lessons", async (req, res) => {
+    try {
+      if (!(await requireTeacher(req, res))) return;
+      const me = await onlineLessonTeacher(req, res);
+      if (!me) return;
+      const lessons = await storage.getOnlineLessonsForClasses(me.classes);
+      res.json({ success: true, classes: me.classes, lessons });
+    } catch (error) {
+      console.error("List online lessons error:", error);
+      res.status(500).json({ success: false, ...say("serverError") });
+    }
+  });
+
+  // Put a new lesson on the timetable.
+  app.post("/api/online-lessons", async (req, res) => {
+    try {
+      if (!(await requireTeacher(req, res))) return;
+      const me = await onlineLessonTeacher(req, res);
+      if (!me) return;
+      const checked = checkOnlineLesson(req.body);
+      if (!checked.ok) {
+        return res.status(400).json({ success: false, ...say(checked.problem) });
+      }
+      if (!me.classes.includes(checked.lesson.form)) {
+        return res.status(403).json({ success: false, ...say("onlineLessonNotYourClass") });
+      }
+      const lesson = await storage.createOnlineLesson({ ...checked.lesson, createdById: me.teacher.id });
+      res.json({ success: true, lesson });
+    } catch (error) {
+      console.error("Create online lesson error:", error);
+      res.status(500).json({ success: false, ...say("serverError") });
+    }
+  });
+
+  // Change a lesson's details. Both the class it is in now AND the class it is
+  // being moved to must be the teacher's own.
+  app.put("/api/online-lessons/:id", async (req, res) => {
+    try {
+      if (!(await requireTeacher(req, res))) return;
+      const me = await onlineLessonTeacher(req, res);
+      if (!me) return;
+      const existing = await ownOnlineLesson(req, res, me.classes);
+      if (!existing) return;
+      if (existing.status === "cancelled") {
+        return res.status(400).json({ success: false, ...say("onlineLessonCancelled") });
+      }
+      const checked = checkOnlineLesson(req.body);
+      if (!checked.ok) {
+        return res.status(400).json({ success: false, ...say(checked.problem) });
+      }
+      if (!me.classes.includes(checked.lesson.form)) {
+        return res.status(403).json({ success: false, ...say("onlineLessonNotYourClass") });
+      }
+      const lesson = await storage.updateOnlineLesson(existing.id, checked.lesson);
+      // Nothing changed means it was cancelled between the look and the write.
+      if (!lesson) {
+        return res.status(400).json({ success: false, ...say("onlineLessonCancelled") });
+      }
+      res.json({ success: true, lesson });
+    } catch (error) {
+      console.error("Edit online lesson error:", error);
+      res.status(500).json({ success: false, ...say("serverError") });
+    }
+  });
+
+  // Cancel a lesson. It is marked cancelled and kept — never deleted.
+  app.post("/api/online-lessons/:id/cancel", async (req, res) => {
+    try {
+      if (!(await requireTeacher(req, res))) return;
+      const me = await onlineLessonTeacher(req, res);
+      if (!me) return;
+      const existing = await ownOnlineLesson(req, res, me.classes);
+      if (!existing) return;
+      const lesson = await storage.cancelOnlineLesson(existing.id);
+      res.json({ success: true, lesson });
+    } catch (error) {
+      console.error("Cancel online lesson error:", error);
       res.status(500).json({ success: false, ...say("serverError") });
     }
   });

@@ -19,6 +19,7 @@
     "check:security": "tsx script/check-security.ts",
     "check:staff": "tsx script/check-staff.ts",
     "check:language": "tsx script/check-language.ts",
+    "check:online-lessons": "tsx script/check-online-lessons.ts",
     "backfill:feedback": "tsx script/backfill-feedback.ts",
     "backup:db": "tsx script/backup-db.ts",
     "set-teacher-password": "tsx script/set-teacher-password.ts",

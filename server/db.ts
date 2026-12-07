@@ -176,6 +176,28 @@ CREATE TABLE IF NOT EXISTS parents (
 );
 `;
 
+// Postgres "create if missing" for online lessons. A brand-new stand-alone
+// table, so this is the same safety net as the parents table above: `db:push`
+// changes nothing on deploy in practice (see CLAUDE.md), and without this the
+// Online Lessons page would query a table that does not exist. Additive only,
+// so it does nothing once the table is there. Must match shared/schema.ts.
+const PG_ONLINE_LESSONS_DDL = `
+CREATE TABLE IF NOT EXISTS online_lessons (
+  id SERIAL PRIMARY KEY,
+  form TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  lesson_date TEXT NOT NULL,
+  start_time TEXT NOT NULL,
+  meeting_link TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'scheduled',
+  created_by_id INTEGER NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT now(),
+  updated_at TIMESTAMP NOT NULL DEFAULT now(),
+  cancelled_at TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS online_lessons_by_class ON online_lessons (form, lesson_date);
+`;
+
 // Columns added to dream_world after it first shipped. Each dialect's startup
 // runs these idempotently so existing tables gain the new columns.
 const DREAM_WORLD_ADDED_COLUMNS: { name: string; type: string }[] = [
@@ -267,6 +289,7 @@ if (usePostgres) {
   ensureSchemaFn = async () => {
     await pgPoolInstance!.query(PG_GAMIFICATION_DDL);
     await pgPoolInstance!.query(PG_PARENTS_DDL);
+    await pgPoolInstance!.query(PG_ONLINE_LESSONS_DDL);
     // Add columns introduced after a table first shipped (idempotent).
     for (const col of DREAM_WORLD_ADDED_COLUMNS) {
       await pgPoolInstance!.query(`ALTER TABLE dream_world ADD COLUMN IF NOT EXISTS ${col.name} ${col.type}`);
@@ -419,4 +442,5 @@ export const {
   certificates,
   reportSettings,
   reportComments,
+  onlineLessons,
 } = (usePostgres ? pgSchema : sqliteSchema) as typeof pgSchema;
