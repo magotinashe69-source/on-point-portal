@@ -190,6 +190,21 @@ export const lessons = sqliteTable("lessons", {
   createdById: integer("created_by_id").notNull().references(() => teachers.id),
 });
 
+// --- Online lessons (live Zoom / Google Meet; never deleted, only cancelled) ---
+export const onlineLessons = sqliteTable("online_lessons", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  form: text("form").notNull(),
+  subject: text("subject").notNull(),
+  lessonDate: text("lesson_date").notNull(),
+  startTime: text("start_time").notNull(),
+  meetingLink: text("meeting_link").notNull(),
+  status: text("status").notNull().default("scheduled"),
+  createdById: integer("created_by_id").notNull(),
+  createdAt: timestamp("created_at").notNull().$defaultFn(() => new Date()),
+  updatedAt: timestamp("updated_at").notNull().$defaultFn(() => new Date()),
+  cancelledAt: timestamp("cancelled_at"),
+});
+
 // --- Export logs (teacher CSV export history) ---
 export const exportLogs = sqliteTable("export_logs", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -486,6 +501,23 @@ CREATE TABLE IF NOT EXISTS lessons (
   created_at INTEGER NOT NULL,
   created_by_id INTEGER NOT NULL
 );
+
+-- Online lessons. Never deleted: cancelling sets status to 'cancelled'.
+CREATE TABLE IF NOT EXISTS online_lessons (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  form TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  lesson_date TEXT NOT NULL,
+  start_time TEXT NOT NULL,
+  meeting_link TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'scheduled',
+  created_by_id INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  cancelled_at INTEGER
+);
+-- A teacher's page lists lessons by class, so the class carries an index.
+CREATE INDEX IF NOT EXISTS online_lessons_by_class ON online_lessons (form, lesson_date);
 
 CREATE TABLE IF NOT EXISTS export_logs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

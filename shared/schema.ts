@@ -410,6 +410,42 @@ export const insertLessonSchema = createInsertSchema(lessons).omit({ id: true, c
 export type Lesson = typeof lessons.$inferSelect;
 export type InsertLesson = z.infer<typeof insertLessonSchema>;
 
+// Online lessons — a live Zoom or Google Meet lesson for one class, put on the
+// timetable by a teacher of that class. Separate from `lessons` above, which
+// holds recorded video and audio.
+//
+// Never deleted. Cancelling sets `status` to "cancelled" and fills in
+// `cancelledAt`; the row stays, so there is always a record of what was planned.
+//
+// The date and time are kept as text ("2027-01-15", "14:30") in the school's
+// own time, so a lesson can never move by a few hours because a server or a
+// phone sits in a different time zone.
+export const onlineLessons = pgTable("online_lessons", {
+  id: serial("id").primaryKey(),
+  form: text("form").notNull(),             // the class, e.g. "Stage 4"
+  subject: text("subject").notNull(),       // one of the subject codes, e.g. "MATHS"
+  lessonDate: text("lesson_date").notNull(), // YYYY-MM-DD
+  startTime: text("start_time").notNull(),   // HH:MM, 24-hour clock
+  meetingLink: text("meeting_link").notNull(), // checked: Zoom or Google Meet only
+  status: text("status").notNull().default("scheduled"), // scheduled | cancelled
+  // Who put it on the timetable. Taken from the teacher's session, never from
+  // the browser — the same rule as everything else that records an author.
+  createdById: integer("created_by_id").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  cancelledAt: timestamp("cancelled_at"),
+});
+
+export type OnlineLesson = typeof onlineLessons.$inferSelect;
+export type InsertOnlineLesson = {
+  form: string;
+  subject: string;
+  lessonDate: string;
+  startTime: string;
+  meetingLink: string;
+  createdById: number;
+};
+
 // Export Logs table — tracks teacher CSV export history
 export const exportLogs = pgTable("export_logs", {
   id: serial("id").primaryKey(),

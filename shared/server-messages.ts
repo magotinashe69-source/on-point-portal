@@ -147,6 +147,15 @@ export const SERVER_TEXT = {
   visitOwnClassOnly: "You can only visit towns in your own class.",
   renameOncePerWeek: "You can rename your town once a week. Try again in a few days.",
 
+  // --- Online lessons ---
+  meetingLinkNotAllowed: "Only Zoom or Google Meet links can be used. The link must start with https://zoom.us/ (or a Zoom address such as https://us02web.zoom.us/) or https://meet.google.com/.",
+  chooseALessonSubject: "Choose a subject.",
+  lessonDateInvalid: "Choose the date of the lesson.",
+  lessonTimeInvalid: "Choose the start time, for example 14:30.",
+  onlineLessonNotYourClass: "You can only add lessons for your own classes. Ask an administrator to give you this class on the Staff screen.",
+  onlineLessonNotFound: "That online lesson was not found.",
+  onlineLessonCancelled: "This lesson has been cancelled, so it cannot be changed.",
+
   // --- Things that went right ---
   deadlineExtended: "Deadline extended successfully",
   passwordReset: "Password reset. Next time, the pupil types their name and a new password, and that becomes their password.",

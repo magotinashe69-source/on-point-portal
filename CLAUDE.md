@@ -1305,6 +1305,51 @@ dates, that reading the page repeatedly earns nothing more, that one pupil
 cannot read another's, that a pupil cannot award themselves Most Improved, and
 that the mark is untouched by any of it. 39 checks.
 
+## Online lessons (Brick 1 — teachers only)
+
+A teacher puts a live **Zoom or Google Meet** lesson on the timetable for one of
+their classes: class, subject, date, start time, meeting link. Page:
+`/teacher/online-lessons`. Not the same thing as **Lessons** (`/teacher/lessons`,
+the `lessons` table), which is recorded video and audio — the names are kept
+apart on purpose.
+
+- **Teachers only.** `/api/online-lessons` (GET, POST), `PUT /:id` and
+  `POST /:id/cancel` all need a signed-in, approved teacher. Pupils get 401 and
+  parents are stopped by the parent gate. **Learners see nothing yet — that is
+  Brick 2.**
+- **Own classes only — administrators included.** A teacher's classes are
+  `assigned_classes`, ticked on the Staff screen, read by `teacherClasses()` in
+  `shared/online-lessons.ts`. NULL (an older account) means **no** classes, not
+  every class: an administrator ticks their own on the Staff screen. This is
+  the first feature that uses `assigned_classes` as a lock. A lesson in another
+  class is answered 404, exactly like one that does not exist; adding to or
+  moving a lesson into another class is 403.
+- **Zoom and Google Meet links only.** `cleanMeetingLink()` reads the link with
+  the built-in URL reader — never by comparing the start of the text — and
+  accepts only `https://zoom.us`, `https://<label>.zoom.us` and
+  `https://meet.google.com`, with no user name, password or port. What is stored
+  is the link as the reader wrote it out, so the stored link is the checked one.
+- **Nothing is ever deleted.** There is no DELETE route and no delete in
+  storage. Cancelling sets `status = 'cancelled'` and `cancelled_at`; a
+  cancelled lesson cannot be edited (the condition is inside the UPDATE, so a
+  cancel and an edit arriving together cannot revive it).
+- **Date and time are text** (`2027-01-15`, `14:30`) in school time, so a lesson
+  cannot drift between time zones. They also sort correctly as text.
+- The table is created at start-up on both databases (`SQLITE_DDL`, and
+  `PG_ONLINE_LESSONS_DDL` in `server/db.ts`), like the parents table.
+
+### Proving it — `npm run check:online-lessons`
+
+`script/check-online-lessons.ts`. Without a server: the table exists, three good
+links pass and seventeen tricks are refused, the form check refuses each bad
+field, and the server source holds no delete of the table. With `npm run dev`
+running: made-up teachers Alpha (Stage 4), Beta (Form 1) and Gamma (no classes)
+and a made-up Stage 4 pupil. Signed-out callers get 401; Alpha adds, edits and
+cancels; Alpha is refused Form 1; Beta cannot see, edit or cancel Alpha's lesson;
+Gamma cannot add; a bad link gets the clear message; a cancelled lesson is still
+in the database and cannot be edited; DELETE removes nothing; the pupil gets
+401 and no link. Everything it made is removed at the end.
+
 ## Classes (forms)
 
 Assignments and students are grouped by class:

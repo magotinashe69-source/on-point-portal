@@ -29,6 +29,7 @@ import {
   Megaphone,
   Bell,
   Video,
+  MonitorPlay,
   Archive,
   ArchiveRestore,
   FileClock,
@@ -560,6 +561,20 @@ export default function TeacherDashboard() {
                 <div>
                   <h3 className="font-semibold">{t.teacherDash.lessons}</h3>
                   <p className="text-sm text-muted-foreground">{t.teacherDash.lessonsNote}</p>
+                </div>
+              </CardContent>
+            </Card>
+          </Link>
+
+          <Link href="/teacher/online-lessons" data-testid="link-online-lessons">
+            <Card className="hover-elevate cursor-pointer h-full">
+              <CardContent className="flex items-center gap-4 py-6">
+                <div className="p-3 rounded-md bg-primary/10">
+                  <MonitorPlay className="h-6 w-6 text-primary" />
+                </div>
+                <div>
+                  <h3 className="font-semibold">{t.teacherDash.onlineLessons}</h3>
+                  <p className="text-sm text-muted-foreground">{t.teacherDash.onlineLessonsNote}</p>
                 </div>
               </CardContent>
             </Card>
