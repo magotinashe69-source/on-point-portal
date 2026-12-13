@@ -19,8 +19,13 @@
 //   * /api/ is never in a cache. A cached mark is a mark a teacher has already
 //     changed, shown to a child as though it were true.
 //
-// Everything is on its own port and its own build, so a dev server can be left
-// running while this runs.
+// STOP `npm run dev` FIRST. This uses its own port and its own build, but the
+// SAME database (data/local.db) as the dev server. With a dev server running on
+// that database it has failed again and again at "the save button to be
+// ready" (the button stays on "Saving..."). With no dev server, or with the
+// dev server on a different database, it passes. On Windows, check that nothing
+// is still listening on port 5000: stopping `npm run dev` can leave the server
+// process itself running.
 //
 // It is slower than the other checks — it really does build the app. SKIP_BUILD=1
 // reuses whatever is in dist/ when iterating on the checks themselves.

@@ -1173,7 +1173,11 @@ it, pull the network out.
   saved questions, takes a hand-in, and syncs when the signal returns — and that
   nothing under `/api/` or `/uploads/` is in any cache. 15 checks. It really does
   build, so it is slow; `SKIP_BUILD=1` reuses `dist/` while working on the checks
-  themselves. Its own port and its own build, so a dev server can be left running.
+  themselves. **Stop `npm run dev` first.** It has its own port and build but
+  the SAME database (`data/local.db`), and with a dev server running on that
+  database it has failed at "the save button to be ready" (stuck on
+  "Saving..."). On Windows, check nothing is still listening on port 5000:
+  stopping `npm run dev` can leave the server process itself running.
 
 Two things to know before changing either:
 
