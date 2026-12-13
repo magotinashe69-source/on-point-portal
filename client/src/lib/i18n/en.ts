@@ -276,7 +276,7 @@ export const en = {
   onlineLessons: {
     title: "Online Lessons",
     subtitle: "Put a live Zoom or Google Meet lesson on the timetable for one of your classes.",
-    learnersNote: "Pupils cannot see these lessons yet.",
+    learnersNote: "Pupils in the class see each lesson on their home screen on the day, and can join from 10 minutes before the start.",
     addTitle: "Add a lesson",
     editTitle: "Change this lesson",
     classLabel: "Class",
@@ -1045,6 +1045,13 @@ export const en = {
     resourcesNote: "Access textbooks and study materials",
     lessons: "Video & Audio Lessons",
     lessonsNote: "Watch and listen to recorded lessons",
+
+    // Today's live online lessons (Zoom / Google Meet) for the pupil's class.
+    todaysLessons: "Today's lessons",
+    noLessonsToday: "No online lessons today.",
+    join: "Join",
+    startsAt: (time: string) => `Starts at ${time}`,
+    joinOpensNote: "You can join 10 minutes before the start.",
 
     assignments: "Available Assignments",
     assignmentsNote: "Assignments waiting for your submission",

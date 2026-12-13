@@ -350,7 +350,9 @@ async function main() {
   check(afterDelete.length === 1, "and the lesson is still in the database");
 
   // =======================================================================
-  section("Learners see nothing yet (Brick 2)");
+  // A pupil's own list is /api/student/online-lessons/today (Brick 2,
+  // checked by check:online-lessons-learner). The TEACHER addresses stay shut.
+  section("Pupils cannot use the teacher addresses");
   // =======================================================================
 
   const pupil = new Session();

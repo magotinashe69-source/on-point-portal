@@ -1315,8 +1315,8 @@ apart on purpose.
 
 - **Teachers only.** `/api/online-lessons` (GET, POST), `PUT /:id` and
   `POST /:id/cancel` all need a signed-in, approved teacher. Pupils get 401 and
-  parents are stopped by the parent gate. **Learners see nothing yet — that is
-  Brick 2.**
+  parents are stopped by the parent gate. Learners have their own, separate
+  address — see Brick 2 below.
 - **Own classes only — administrators included.** A teacher's classes are
   `assigned_classes`, ticked on the Staff screen, read by `teacherClasses()` in
   `shared/online-lessons.ts`. NULL (an older account) means **no** classes, not
@@ -1349,6 +1349,49 @@ cancels; Alpha is refused Form 1; Beta cannot see, edit or cancel Alpha's lesson
 Gamma cannot add; a bad link gets the clear message; a cancelled lesson is still
 in the database and cannot be edited; DELETE removes nothing; the pupil gets
 401 and no link. Everything it made is removed at the end.
+
+## Online lessons (Brick 2 — the learner's home screen)
+
+A **Today's lessons** card near the top of `/student/dashboard`
+(`client/src/components/TodaysLessons.tsx`). Each lesson shows the subject, the
+start time, and one big **Join** button that opens the Zoom or Meet link in a
+new tab.
+
+- **One address, pupils only:** `GET /api/student/online-lessons/today`. It
+  checks `requireTeacherOrStudent` (which also refuses a deactivated pupil), then
+  answers a teacher 403. Parents are stopped by the parent gate.
+- **The class is read from the pupil's own database row** (`req.session.studentId`
+  → `storage.getStudent()` → `form`). Never from `?form=`, the body, or the
+  pupil remembered in `localStorage` — that copy is only for labels.
+- **Today only, scheduled only.** `getScheduledOnlineLessonsForDay()` filters
+  `status = 'scheduled'` in the query itself, so a cancelled lesson cannot reach
+  a learner.
+- **The Join window: from 10 minutes before the start to 60 minutes after it.**
+  A lesson has no end time, so 60 minutes is the rule (`JOIN_OPENS_MINUTES_BEFORE`
+  and `LESSON_LENGTH_MINUTES` in `shared/online-lessons.ts`, used by
+  `lessonJoinState()`). Before it opens the card says "Starts at 14:30" with no
+  button; at 60 minutes it drops off. If lessons ever need to run longer, save an
+  end time — one column and one field on the teacher's form.
+- **The server's clock decides, in school time** (UTC+2, `schoolClock()`), never
+  the phone's. **The meeting link is not sent until the lesson is open**, so the
+  10-minute rule cannot be got round by looking inside the page. The card asks
+  again every 30 seconds, so Join appears and the lesson drops off by itself.
+- A lesson at 23:30 drops off at midnight: it is no longer today's.
+
+### Proving it — `npm run check:online-lessons-learner`
+
+`script/check-online-lessons-learner.ts`. Without a server: the window with a
+fixed clock (exactly 10 before is open, 11 before is not; 59 after is open, 60
+after has ended; other days are not today), the UTC+2 midnight roll-over, and the
+route's source (guard by name, nothing read from the address or body, class from
+the pupil's row). With `npm run dev` running: made-up teachers Alpha (Stage 4) and
+Beta (Form 1), pupils Kuda (Stage 4) and Rufaro (Form 1), and lessons made for
+today from the current time. Kuda sees the open lesson with its link and the
+upcoming one with no link; not the ended, cancelled or tomorrow's lesson; never
+the Form 1 lesson or its link, even with `?form=Form 1`. Rufaro sees Form 1 and
+no Stage 4 link. A teacher gets 403, a deactivated pupil 401. **Between 22:30 and
+01:30 school time the timed half cannot build its lessons, and the run FAILS
+saying so** rather than skipping.
 
 ## Classes (forms)
 

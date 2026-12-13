@@ -155,6 +155,7 @@ export const SERVER_TEXT = {
   onlineLessonNotYourClass: "You can only add lessons for your own classes. Ask an administrator to give you this class on the Staff screen.",
   onlineLessonNotFound: "That online lesson was not found.",
   onlineLessonCancelled: "This lesson has been cancelled, so it cannot be changed.",
+  todaysLessonsPupilsOnly: "Today's lessons on the home screen are for pupils only.",
 
   // --- Things that went right ---
   deadlineExtended: "Deadline extended successfully",

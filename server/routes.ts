@@ -37,7 +37,10 @@ import {
   validateBankQuestion, isDifficulty, isBankType,
   type BankType, type Difficulty,
 } from "@shared/question-bank";
-import { checkOnlineLesson, teacherClasses } from "@shared/online-lessons";
+import {
+  checkOnlineLesson, teacherClasses, schoolClock, lessonJoinState, isAllowedMeetingLink,
+  type TodaysLesson,
+} from "@shared/online-lessons";
 import { buildCompletedWork, buildSubmissionReview, buildSupportReport } from "./parent-work";
 import { buildWhatsAppReport } from "@shared/weekly-report";
 import { awardXp, adjustXp, xpProgress, XP_PER_CORRECT, XP_COMPLETION_BONUS, XP_IMPROVEMENT_BONUS } from "./xp";
@@ -4022,6 +4025,54 @@ export async function registerRoutes(
       res.json({ success: true, lesson });
     } catch (error) {
       console.error("Cancel online lesson error:", error);
+      res.status(500).json({ success: false, ...say("serverError") });
+    }
+  });
+
+  // ─── Online lessons, Brick 2: today's lessons on a learner's home screen ────
+  //
+  // The rules, all decided here on the server:
+  //
+  //   * Pupils only. A teacher gets 403; a parent is stopped by the parent gate.
+  //   * The class comes from the pupil's OWN database row — never from the
+  //     address, the request body, or what the browser remembers. A ?form=
+  //     in the address is simply ignored.
+  //   * Only lessons dated TODAY (school time), only scheduled ones — never a
+  //     cancelled lesson — and only until 60 minutes after the start.
+  //   * The meeting link is sent only once the lesson is open (10 minutes
+  //     before the start). Before that the pupil gets the start time only.
+  //   * "Now" is the server's clock, never the phone's.
+  app.get("/api/student/online-lessons/today", async (req, res) => {
+    try {
+      // Checks the login first (and that the pupil is still active).
+      if (!(await requireTeacherOrStudent(req, res))) return;
+      const studentId = req.session.studentId;
+      if (typeof studentId !== "number") {
+        return res.status(403).json({ success: false, ...say("todaysLessonsPupilsOnly") });
+      }
+      const student = await storage.getStudent(studentId);
+      if (!student) {
+        return res.status(401).json({ success: false, ...say("notLoggedIn") });
+      }
+
+      const now = schoolClock(Date.now());
+      const rows = await storage.getScheduledOnlineLessonsForDay(student.form, now.date);
+
+      const lessons: TodaysLesson[] = [];
+      for (const row of rows) {
+        const state = lessonJoinState(row, now);
+        if (state === "upcoming") {
+          lessons.push({ id: row.id, subject: row.subject, startTime: row.startTime, state });
+        } else if (state === "open" && isAllowedMeetingLink(row.meetingLink)) {
+          // The link was checked when it was saved; checking again costs
+          // nothing and means a bad row can never become a Join button.
+          lessons.push({ id: row.id, subject: row.subject, startTime: row.startTime, state, meetingLink: row.meetingLink });
+        }
+        // "ended" (and anything else) is left out: it drops off the card.
+      }
+      res.json({ success: true, lessons });
+    } catch (error) {
+      console.error("Today's online lessons error:", error);
       res.status(500).json({ success: false, ...say("serverError") });
     }
   });

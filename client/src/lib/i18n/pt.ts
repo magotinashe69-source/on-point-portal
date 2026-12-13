@@ -233,7 +233,7 @@ export const pt: Translation = {
   onlineLessons: {
     title: "Aulas Online",
     subtitle: "Marque uma aula ao vivo no Zoom ou no Google Meet para uma das suas turmas.",
-    learnersNote: "Os alunos ainda não conseguem ver estas aulas.",
+    learnersNote: "Os alunos da turma veem cada aula no ecrã inicial no próprio dia e podem entrar a partir de 10 minutos antes do início.",
     addTitle: "Marcar uma aula",
     editTitle: "Alterar esta aula",
     classLabel: "Turma",
@@ -970,6 +970,13 @@ export const pt: Translation = {
     lessons: "Aulas em Vídeo e Áudio",
     lessonsNote: "Veja e ouça aulas gravadas",
 
+    // As aulas online de hoje (Zoom / Google Meet) da turma do aluno.
+    todaysLessons: "Aulas de hoje",
+    noLessonsToday: "Não há aulas online hoje.",
+    join: "Entrar",
+    startsAt: (time: string) => `Começa às ${time}`,
+    joinOpensNote: "Pode entrar 10 minutos antes do início.",
+
     assignments: "Trabalhos por entregar",
     assignmentsNote: "Trabalhos à espera da sua entrega",
     late: "Atrasado",
@@ -1314,6 +1321,7 @@ export const pt: Translation = {
     onlineLessonNotYourClass: "Só pode marcar aulas para as suas próprias turmas. Peça a um administrador que lhe atribua esta turma no ecrã Pessoal.",
     onlineLessonNotFound: "Essa aula online não foi encontrada.",
     onlineLessonCancelled: "Esta aula foi cancelada, por isso não pode ser alterada.",
+    todaysLessonsPupilsOnly: "As aulas de hoje no ecrã inicial são só para alunos.",
 
     // Coisas que correram bem
     deadlineExtended: "Prazo alargado com sucesso",

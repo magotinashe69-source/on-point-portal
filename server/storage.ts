@@ -142,6 +142,7 @@ export interface IStorage {
   // Online lessons. There is deliberately no delete: a lesson is only ever cancelled.
   getOnlineLesson(id: number): Promise<OnlineLesson | undefined>;
   getOnlineLessonsForClasses(classes: string[]): Promise<OnlineLesson[]>;
+  getScheduledOnlineLessonsForDay(form: string, lessonDate: string): Promise<OnlineLesson[]>;
   createOnlineLesson(lesson: InsertOnlineLesson): Promise<OnlineLesson>;
   updateOnlineLesson(id: number, details: OnlineLessonDetails): Promise<OnlineLesson | undefined>;
   cancelOnlineLesson(id: number): Promise<OnlineLesson | undefined>;
@@ -791,6 +792,23 @@ export class DatabaseStorage implements IStorage {
     // "2027-01-15 09:00" sorts correctly as plain text, so no date maths is needed.
     return rows.sort((a, b) =>
       `${a.lessonDate} ${a.startTime}`.localeCompare(`${b.lessonDate} ${b.startTime}`) || a.id - b.id);
+  }
+
+  /**
+   * The lessons ONE class has on ONE day, earliest first — for a learner's
+   * home screen. Cancelled lessons are left out here, in the database query,
+   * so they can never reach a learner by mistake.
+   */
+  async getScheduledOnlineLessonsForDay(form: string, lessonDate: string): Promise<OnlineLesson[]> {
+    const rows = await db
+      .select()
+      .from(onlineLessons)
+      .where(and(
+        eq(onlineLessons.form, form),
+        eq(onlineLessons.lessonDate, lessonDate),
+        eq(onlineLessons.status, "scheduled"),
+      ));
+    return rows.sort((a, b) => a.startTime.localeCompare(b.startTime) || a.id - b.id);
   }
 
   async createOnlineLesson(lesson: InsertOnlineLesson): Promise<OnlineLesson> {

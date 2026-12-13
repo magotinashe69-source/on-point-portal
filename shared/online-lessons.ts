@@ -5,7 +5,9 @@
 // arrives with it and the teacher's screen checks the form with it before
 // sending. Both sides therefore refuse exactly the same things.
 //
-// Learners do not see these lessons yet. That is Brick 2.
+// Brick 2: a learner sees TODAY's lessons for their own class on their home
+// screen, with a Join button that works only around the start time. The rules
+// for that window are at the bottom of this file.
 
 import { formEnum, subjectEnum } from "./schema";
 import type { ServerMessageCode } from "./server-messages";
@@ -152,4 +154,87 @@ export function checkOnlineLesson(
 export function teacherClasses(teacher: { assignedClasses?: string[] | null }): string[] {
   const list = Array.isArray(teacher.assignedClasses) ? teacher.assignedClasses : [];
   return formEnum.options.filter((c) => list.includes(c));
+}
+
+// ─── Brick 2: what a learner sees ────────────────────────────────────────────
+//
+// A lesson has a start time but no end time. So the Join button follows a
+// simple rule: it works from 10 minutes BEFORE the start until 60 minutes
+// AFTER it. After that the lesson drops off the learner's screen.
+//
+// Change these two numbers to change the window everywhere.
+
+/** How many minutes before the start the Join button starts working. */
+export const JOIN_OPENS_MINUTES_BEFORE = 10;
+/** How many minutes after the start the lesson is treated as over. */
+export const LESSON_LENGTH_MINUTES = 60;
+
+/**
+ * The school is in Mozambique: Central Africa Time, always UTC+2 (there is no
+ * summer time). The same rule as server/streaks.ts and server/xp.ts.
+ */
+const SCHOOL_UTC_OFFSET_MS = 2 * 60 * 60 * 1000;
+
+/** "Now" at the school: today's date (YYYY-MM-DD) and minutes since midnight. */
+export interface SchoolClock {
+  date: string;
+  minutes: number;
+}
+
+/**
+ * Turn a moment (milliseconds, as Date.now() gives) into the school's own date
+ * and time. The server passes its own clock in — a phone's clock is never
+ * trusted to decide when a lesson opens.
+ */
+export function schoolClock(ms: number): SchoolClock {
+  const shifted = new Date(ms + SCHOOL_UTC_OFFSET_MS);
+  return {
+    date: shifted.toISOString().slice(0, 10),
+    minutes: shifted.getUTCHours() * 60 + shifted.getUTCMinutes(),
+  };
+}
+
+/** "14:30" → 870 (minutes since midnight). */
+function minutesOf(startTime: string): number {
+  const [hours, minutes] = startTime.split(":").map(Number);
+  return hours * 60 + minutes;
+}
+
+/**
+ * Where a lesson is, right now, for a learner:
+ *
+ *   "notToday" — it is on another day, so it is not shown at all;
+ *   "upcoming" — today, but more than 10 minutes away: show the start time only;
+ *   "open"     — from 10 minutes before the start until 60 minutes after: Join;
+ *   "ended"    — 60 minutes or more after the start: not shown any more.
+ *
+ * Example, for a 14:30 lesson: upcoming until 14:19, open from 14:20 to 15:29,
+ * ended from 15:30.
+ */
+export type LessonJoinState = "notToday" | "upcoming" | "open" | "ended";
+
+export function lessonJoinState(
+  lesson: { lessonDate: string; startTime: string },
+  now: SchoolClock,
+): LessonJoinState {
+  if (lesson.lessonDate !== now.date) return "notToday";
+  const start = minutesOf(lesson.startTime);
+  if (now.minutes < start - JOIN_OPENS_MINUTES_BEFORE) return "upcoming";
+  if (now.minutes < start + LESSON_LENGTH_MINUTES) return "open";
+  return "ended";
+}
+
+/**
+ * One lesson on a learner's home screen. Only what the card shows.
+ *
+ * `meetingLink` is there ONLY while the lesson is open. Before that the link
+ * is not sent to the phone at all, so the 10-minute rule cannot be got round
+ * by looking inside the page.
+ */
+export interface TodaysLesson {
+  id: number;
+  subject: string;
+  startTime: string;
+  state: "upcoming" | "open";
+  meetingLink?: string;
 }
