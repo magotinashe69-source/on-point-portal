@@ -420,8 +420,7 @@ function LessonNotes({ lesson }: { lesson: OnlineLesson }) {
       (await apiRequest("PUT", `/api/online-lessons/${lesson.id}/notes`, { notesLink })).json(),
     onSuccess: (_reply, notesLink) => {
       toast({ title: notesLink === null ? t.onlineLessons.notesRemoved : t.onlineLessons.notesSaved });
-      setEditing(false);
-      setProblem(null);
+      stopEditing();
       queryClient.invalidateQueries({ queryKey: QUERY_KEY });
     },
     onError: (err) => setProblem(refusalText(t, err, t.onlineLessons.couldNotSave)),
@@ -431,6 +430,13 @@ function LessonNotes({ lesson }: { lesson: OnlineLesson }) {
     setLink(lesson.notesLink ?? "");
     setProblem(null);
     setEditing(true);
+  }
+
+  // Closing the box also clears any red message, so it is not left showing
+  // under the Open / Change / Remove buttons when nothing is wrong any more.
+  function stopEditing() {
+    setEditing(false);
+    setProblem(null);
   }
 
   function submit(event: React.FormEvent) {
@@ -465,7 +471,7 @@ function LessonNotes({ lesson }: { lesson: OnlineLesson }) {
             {saveNotes.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
             {t.onlineLessons.saveNotes}
           </Button>
-          <Button type="button" variant="outline" className="h-11" onClick={() => setEditing(false)}
+          <Button type="button" variant="outline" className="h-11" onClick={stopEditing}
             data-testid={`button-cancel-notes-${lesson.id}`}>
             {t.onlineLessons.dontSaveNotes}
           </Button>
@@ -496,7 +502,9 @@ function LessonNotes({ lesson }: { lesson: OnlineLesson }) {
             {t.onlineLessons.openNotes}
           </a>
         </Button>
-        <Button variant="outline" className="h-11" onClick={startEditing}
+        {/* Not while a remove is on its way: when it finished it would close
+            the box the teacher had just opened, and lose what they typed. */}
+        <Button variant="outline" className="h-11" onClick={startEditing} disabled={saveNotes.isPending}
           data-testid={`button-change-notes-${lesson.id}`}>
           <Pencil className="h-4 w-4 mr-1" />
           {t.onlineLessons.changeNotes}

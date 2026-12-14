@@ -79,15 +79,28 @@ export function isAllowedMeetingLink(raw: unknown): boolean {
 /** Longer than any real notes link, short enough that nobody stores an essay. */
 export const MAX_NOTES_LINK_LENGTH = 500;
 
-/** The two Google sites a notes link may point at, whatever the path. */
-const NOTES_GOOGLE_SITES = ["drive.google.com", "docs.google.com"];
+/**
+ * The two Google sites a notes link may point at, and the parts of each site
+ * that hold a file. Only these parts: the rest of each site includes Google's
+ * own "go to another website" address (/url?q=...), which would let any site
+ * through, and Google Forms, which can ask pupils for their details.
+ */
+const NOTES_GOOGLE_PATHS: Record<string, string[]> = {
+  // A file (/file/d/...), a folder (/drive/folders/...), or an older share
+  // link (exactly /open, as in /open?id=...).
+  "drive.google.com": ["/file/", "/drive/", "/open"],
+  // A document, a set of slides, or a spreadsheet.
+  "docs.google.com": ["/document/", "/presentation/", "/spreadsheets/"],
+};
 
 /**
  * The notes link, cleaned up, if it is one we accept — otherwise null.
  *
  * Accepted:
- *   * a Google Drive link   — the site is exactly drive.google.com;
- *   * a Google Docs link    — the site is exactly docs.google.com;
+ *   * a Google Drive link — the site is exactly drive.google.com, and it is a
+ *     file, a folder or a share link;
+ *   * a Google Docs link  — the site is exactly docs.google.com, and it is a
+ *     document, slides or a spreadsheet;
  *   * a PDF on any other site — the link's PATH ends in .pdf (capitals are
  *     fine). Only the path counts, not anything after ? or #, so
  *     ".../notes.pdf?dl=1" is a PDF but ".../view?file=notes.pdf" is not.
@@ -95,7 +108,9 @@ const NOTES_GOOGLE_SITES = ["drive.google.com", "docs.google.com"];
  * Read with the URL reader, exactly like cleanMeetingLink() above, so the same
  * tricks fail: a look-alike site, a "name@" in front of the site, http, a
  * script. A PDF on "localhost" or a bare IP address is refused too — those
- * point at somebody's own machine, never at a teacher's notes.
+ * point at somebody's own machine, never at a teacher's notes. So is a site
+ * name ending in a dot ("localhost."): a real link never has one, and it is
+ * the way round a plain comparison with "localhost".
  *
  * What comes back is the link as the URL reader wrote it out, so what is
  * stored is exactly what was checked.
@@ -119,7 +134,19 @@ export function cleanNotesLink(raw: unknown): string | null {
   if (url.port) return null;
 
   const site = url.hostname; // already lower case
-  if (NOTES_GOOGLE_SITES.includes(site)) return url.href;
+  // "localhost." and "drive.google.com." are the same sites as without the
+  // dot — refuse the dotted form, so every comparison below means what it says.
+  if (site.endsWith(".")) return null;
+
+  // A Google site: only the parts that hold a file.
+  const googlePaths = NOTES_GOOGLE_PATHS[site];
+  if (googlePaths) {
+    // The URL reader has already resolved any "/../", so the path is the real one.
+    // An entry ending in "/" is the start of a path ("/file/..."); any other
+    // entry is a whole path on its own ("/open", and nothing longer).
+    const fits = googlePaths.some((p) => (p.endsWith("/") ? url.pathname.startsWith(p) : url.pathname === p));
+    return fits ? url.href : null;
+  }
 
   // Anything else must be a PDF on a real, named website.
   const isNamedSite = site.includes(".") && !site.startsWith("[") && !/^[\d.]+$/.test(site);

@@ -4014,7 +4014,6 @@ export async function registerRoutes(
     }
   });
 
-  // Cancel a lesson. It is marked cancelled and kept — never deleted.
   // Add, change or remove a lesson's notes link. The same guards as editing
   // the lesson, so ANY teacher of that class can do it — not only the teacher
   // who put it on the timetable. { notesLink: "https://..." } adds or changes;
@@ -4053,6 +4052,7 @@ export async function registerRoutes(
     }
   });
 
+  // Cancel a lesson. It is marked cancelled and kept — never deleted.
   app.post("/api/online-lessons/:id/cancel", async (req, res) => {
     try {
       if (!(await requireTeacher(req, res))) return;

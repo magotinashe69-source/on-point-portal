@@ -845,10 +845,6 @@ export class DatabaseStorage implements IStorage {
   }
 
   /**
-   * Cancel a lesson: mark it cancelled and note when. Nothing is deleted.
-   * Cancelling one that is already cancelled leaves it exactly as it was.
-   */
-  /**
    * Add, change (a link) or remove (null) a lesson's notes.
    *
    * Only a SCHEDULED lesson is changed, and the condition is in the update
@@ -864,6 +860,10 @@ export class DatabaseStorage implements IStorage {
     return updated || undefined;
   }
 
+  /**
+   * Cancel a lesson: mark it cancelled and note when. Nothing is deleted.
+   * Cancelling one that is already cancelled leaves it exactly as it was.
+   */
   async cancelOnlineLesson(id: number): Promise<OnlineLesson | undefined> {
     const now = new Date();
     const [cancelled] = await db

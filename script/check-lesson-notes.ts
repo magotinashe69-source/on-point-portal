@@ -99,6 +99,11 @@ async function main() {
     [PDF, "a link ending in .pdf"],
     ["https://example.org/notes/FRACTIONS.PDF", "a .PDF in capitals"],
     ["https://example.org/notes/fractions.pdf?dl=1", "a .pdf link with something after the ?"],
+    ["https://docs.google.com/presentation/d/FAKE-slides/edit", "Google Slides"],
+    ["https://docs.google.com/spreadsheets/d/FAKE-sheet/edit", "Google Sheets"],
+    ["https://docs.google.com/document/u/1/d/FAKE-doc/edit", "a Google Doc opened from a second account"],
+    ["https://drive.google.com/drive/folders/FAKE-folder", "a Google Drive folder"],
+    ["https://drive.google.com/open?id=FAKE-old", "an older Google Drive share link"],
   ];
   for (const [link, why] of accepted) {
     check(cleanNotesLink(link) !== null, `accepts ${why}: ${link}`);
@@ -121,6 +126,15 @@ async function main() {
     ["https://drive.google.com@evil.example/x.pdf", "drive.google.com as a user name, really going elsewhere"],
     ["https://drive.google.com:8443/x", "an unusual port"],
     ["https://localhost/n.pdf", "a PDF on this machine"],
+    ["https://localhost./n.pdf", "a PDF on this machine, with a dot after the name"],
+    ["https://foo.localhost./x.pdf", "a PDF on a name inside this machine, with a dot after it"],
+    ["https://drive.google.com./file/d/x/view", "Google Drive with a dot after the name"],
+    ["https://docs.google.com/url?q=https://evil.example/login", "Google's 'go to another website' address"],
+    ["https://drive.google.com/url?q=https://evil.example/", "the same, on Google Drive"],
+    ["https://docs.google.com/forms/d/FAKE/viewform", "a Google Form, which can ask for details"],
+    ["https://docs.google.com/document/../url?q=https://evil.example/", "a /../ that really leads to /url"],
+    ["https://drive.google.com/openx", "a path that only STARTS like /open"],
+    ["https://docs.google.com/", "Google Docs with no document at all"],
     ["https://127.0.0.1/n.pdf", "a PDF on a bare IP address"],
     ["https://[::1]/n.pdf", "a PDF on a bare IPv6 address"],
     ["javascript:alert(1)", "a script, not a link"],

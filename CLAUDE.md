@@ -1409,9 +1409,13 @@ in `server/db.ts`, and in both `CREATE TABLE`s).
   holding the address can read. A link to the teacher's own Drive avoids both.
 - **Which links:** `cleanNotesLink()` in `shared/online-lessons.ts`. https only,
   read with the URL reader (no name@, no port, no spaces, at most 500
-  characters), and then exactly `drive.google.com`, exactly `docs.google.com`,
+  characters, no dot after the site name), and then one of:
+  `drive.google.com` under `/file/`, `/drive/` or exactly `/open`;
+  `docs.google.com` under `/document/`, `/presentation/` or `/spreadsheets/`;
   or any other named site whose **path** ends in `.pdf` — not `localhost`, not a
-  bare IP. `?file=notes.pdf` is not a PDF; `notes.pdf?dl=1` is.
+  bare IP. `?file=notes.pdf` is not a PDF; `notes.pdf?dl=1` is. **Not the rest
+  of the Google sites:** `/url?q=` is Google's "go to another website" address
+  and would let any site through, and `/forms/` can ask pupils for details.
 - **Who:** `PUT /api/online-lessons/:id/notes` with `{ notesLink }` to add or
   change, `{ notesLink: null }` to remove. The same guards as editing the lesson
   (`requireTeacher` → `ownOnlineLesson`), so **any teacher of the class**, not
@@ -1426,8 +1430,8 @@ in `server/db.ts`, and in both `CREATE TABLE`s).
 
 ### Proving it — `npm run check:lesson-notes`
 
-`script/check-lesson-notes.ts`. Without a server: the column exists, five good
-links pass and twenty tricks are refused, and the route uses the lesson's own
+`script/check-lesson-notes.ts`. Without a server: the column exists, ten good
+links pass and twenty-nine tricks are refused, and the route uses the lesson's own
 guards with still no DELETE. With `npm run dev` running: made-up teachers Alpha
 and Delta (both Stage 4) and Beta (Form 1), pupils Kuda (Stage 4) and Rufaro
 (Form 1). Signed out is 401; Alpha adds a Drive link and changes it to Docs;
