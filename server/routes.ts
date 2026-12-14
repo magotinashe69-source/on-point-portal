@@ -23,6 +23,7 @@ import { isPrimaryForm } from "@shared/schema";
 import { isFullyAutoMarked, markSubmission, markAnswer, buildFeedback, feedbackFor, isAutoMarkable } from "@shared/auto-marking";
 import { awardRandomCollectible } from "./rewards";
 import { buildWeeklyReport } from "./weekly-report";
+import { waitForHandInTurn } from "./hand-in-turns";
 import { buildParentOverview } from "./parent-overview";
 import { buildParentPlays } from "./parent-plays";
 import { buildTeacherPlays } from "./teacher-plays";
@@ -2696,52 +2697,66 @@ export async function registerRoutes(
         return res.status(403).json({ success: false, ...say("notYourClass") });
       }
       
-      const existingSubmissions = await storage.getSubmissions({ assignmentId, studentId });
-      if (existingSubmissions.length > 0) {
-        return res.json({ success: false, ...say("alreadyHandedIn") });
-      }
-      
-      // When the work was finished. For an ordinary hand-in that is now; for
-      // offline work it is the child's own clock, checked but not trusted.
-      const arrivedAt = new Date();
-      const { submittedAt, verdict } = resolveCompletedAt({
-        completedAt,
-        now: arrivedAt,
-        assignmentCreatedAt: assignment.createdAt ? new Date(assignment.createdAt) : null,
-      });
-      if (clientSubmissionId && verdict !== "trusted" && verdict !== "no-claim") {
-        // Worth a line in the log: a phone whose clock cannot be believed is
-        // usually a flat battery, but it is also what setting the clock back to
-        // beat a deadline looks like.
-        console.warn(`[offline] device clock not used for ${clientSubmissionId}: ${verdict}`);
-      }
-
+      // Two phones at the same moment: see server/hand-in-turns.ts.
       let submission;
+      const turnOver = await waitForHandInTurn(studentId, assignmentId);
       try {
-        submission = await storage.createSubmission({
-          assignmentId,
-          studentId,
-          answers,
-          submittedAt,
-          clientSubmissionId: clientSubmissionId ?? null,
-          // Only offline work has a gap between finishing and arriving, so this
-          // stays null for an ordinary hand-in rather than repeating submittedAt.
-          receivedAt: clientSubmissionId ? arrivedAt : null,
-        });
-      } catch (insertError) {
-        // The race the check above cannot win: a second send of the same work
-        // arrived while this one was still deciding. The unique index refused
-        // it, which is exactly what we wanted — read back the copy that won and
-        // answer with that, so the device is told its work has arrived instead
-        // of seeing an error it would keep retrying.
-        if (clientSubmissionId && isUniqueViolation(insertError)) {
-          const winner = await storage.getSubmissionByClientId(clientSubmissionId);
-          if (winner) {
-            const winnerMark = await storage.getMark(winner.id);
-            return res.json({ success: true, submission: winner, mark: winnerMark ?? undefined, duplicate: true });
-          }
+        const existingSubmissions = await storage.getSubmissions({ assignmentId, studentId });
+        // The same work may have been stored while this copy waited its turn.
+        const sameWork = clientSubmissionId
+          ? existingSubmissions.find((s) => s.clientSubmissionId === clientSubmissionId)
+          : undefined;
+        if (sameWork) {
+          const sameMark = await storage.getMark(sameWork.id);
+          return res.json({ success: true, submission: sameWork, mark: sameMark ?? undefined, duplicate: true });
         }
-        throw insertError;
+        if (existingSubmissions.length > 0) {
+          return res.json({ success: false, ...say("alreadyHandedIn") });
+        }
+
+        // When the work was finished. For an ordinary hand-in that is now; for
+        // offline work it is the child's own clock, checked but not trusted.
+        const arrivedAt = new Date();
+        const { submittedAt, verdict } = resolveCompletedAt({
+          completedAt,
+          now: arrivedAt,
+          assignmentCreatedAt: assignment.createdAt ? new Date(assignment.createdAt) : null,
+        });
+        if (clientSubmissionId && verdict !== "trusted" && verdict !== "no-claim") {
+          // Worth a line in the log: a phone whose clock cannot be believed is
+          // usually a flat battery, but it is also what setting the clock back to
+          // beat a deadline looks like.
+          console.warn(`[offline] device clock not used for ${clientSubmissionId}: ${verdict}`);
+        }
+
+        try {
+          submission = await storage.createSubmission({
+            assignmentId,
+            studentId,
+            answers,
+            submittedAt,
+            clientSubmissionId: clientSubmissionId ?? null,
+            // Only offline work has a gap between finishing and arriving, so this
+            // stays null for an ordinary hand-in rather than repeating submittedAt.
+            receivedAt: clientSubmissionId ? arrivedAt : null,
+          });
+        } catch (insertError) {
+          // The race the check above cannot win: a second send of the same work
+          // arrived while this one was still deciding. The unique index refused
+          // it, which is exactly what we wanted — read back the copy that won and
+          // answer with that, so the device is told its work has arrived instead
+          // of seeing an error it would keep retrying.
+          if (clientSubmissionId && isUniqueViolation(insertError)) {
+            const winner = await storage.getSubmissionByClientId(clientSubmissionId);
+            if (winner) {
+              const winnerMark = await storage.getMark(winner.id);
+              return res.json({ success: true, submission: winner, mark: winnerMark ?? undefined, duplicate: true });
+            }
+          }
+          throw insertError;
+        }
+      } finally {
+        turnOver();
       }
 
       // If every question is an auto-marking type, mark it instantly in code

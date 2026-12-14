@@ -1102,13 +1102,18 @@ is not, and that a pupil cannot read the class view. 61 checks.
 
 ## Offline mode
 
-A child can save a paper to their phone while they have signal, answer it and
-hand it in with none, and have it sent on its own the moment they reconnect.
+Opening a homework while online keeps it on the phone. A child can then answer
+it and hand it in with no signal, and it is sent on its own when they reconnect.
+Only homework they have opened and not handed in is kept, never a whole week.
 
 - `shared/offline.ts` — the queue item, the rules, the wording. Pure.
 - `client/src/lib/offline-db.ts` — the store on the device (IndexedDB, by hand).
 - `client/src/lib/outbox.ts` — the sync runner.
+- `client/src/hooks/use-offline.ts` — `useOfflineSync()`, run once in `App.tsx`,
+  so work is sent from whichever page the child is on.
 - `client/src/components/SyncStatus.tsx` — "2 items waiting to sync".
+- `client/src/components/HomeworkStatus.tsx` — the status badge on each homework.
+- `server/hand-in-turns.ts` — one hand-in at a time per pupil and paper.
 - `client/public/sw.js` — serves the app itself when the network is gone.
 
 ### The one rule everything rests on
@@ -1128,6 +1133,39 @@ The id is sent on an **ordinary online hand-in too**, not only an offline one.
 That is what makes the fallback safe: if a normal hand-in leaves the phone and
 the reply is lost, the queued retry is recognised rather than stored again.
 
+### The homework, its answers and its id share one row
+
+A saved paper (`SavedPaper` in `offline-db.ts`) holds the questions, the child's
+answers so far (`draft`) and the `clientId` the hand-in will carry.
+
+* **The id is on the phone, not in the page's memory.** Closing the app half way
+  through a send used to give the same work a second id.
+* **Answers are written half a second after the last key press.** As the app is
+  hidden or closed they are also copied to `localStorage`, which writes at once:
+  IndexedDB does not finish in a closing page, and `check:offline:pwa` lost the
+  last answers that way. The newer of the two wins, and the copy is removed with
+  the paper. A flat battery can still lose the last half second.
+* **What is typed always beats what was saved** (`answersToShow()`). The paper
+  loads again when the signal returns, and that used to blank the boxes.
+* **Every first hand-in is written down BEFORE it is sent**, online or not
+  (`writeDownHandIn()`). Online the page sends it, because the page shows the
+  treasure and the score. If the app dies, the next start sends it.
+* While work is waiting the paper is read-only. Once the school confirms it, the
+  paper and its answers are removed from the phone.
+
+### Not done, Saved on this phone, Sent to school
+
+`homeworkStatus()`. Half-finished work is **Not done**, with a note that its
+answers are kept: "saved" would let a child think they had handed it in. **Sent**
+needs the school's own word for it.
+
+### Work is never stranded
+
+An ended login or a WiFi sign-in page is not the school saying no, so neither
+uses up the eight tries (`keepTrying`). A server that keeps failing does, and the
+child is then offered **Try again** as well as Remove. Removing it keeps the
+answers with the saved paper.
+
 ### The order of the checks in POST /api/submissions matters
 
 The `clientSubmissionId` lookup runs **before** the "you have already handed
@@ -1144,6 +1182,12 @@ Two sends of the same work arriving together both look, both find nothing, and
 both insert. The unique index refuses the loser; `isUniqueViolation()` catches
 that, re-reads the winner and answers with it. `npm run check:offline` fires
 five at once and checks the database holds one.
+
+That index cannot see two phones sending the same paper under two DIFFERENT ids.
+`waitForHandInTurn()` makes the look and the store one step per pupil and paper,
+so the second is told it is already handed in. It is in memory: **running more
+than one copy of the server would need a unique index on pupil and paper
+instead**, after checking the live data for old duplicates.
 
 ### The device clock is USED but not TRUSTED
 
@@ -1222,7 +1266,9 @@ worker still refuses `/api/`. Then a live server: the same work sent twice, four
 more times, and five at once; XP that does not move on a repeat; the mark coming
 back so a result appears after syncing; a new id for a paper already handed in
 refused rather than stored twice; another pupil's device id refused with 403;
-and an ordinary hand-in proved unchanged. 88 checks.
+and an ordinary hand-in proved unchanged. The hand-in guard is tested against a
+deliberately slow store: local SQLite is too fast for two requests to overlap, so
+the HTTP test alone passed with the guard switched off. 110 checks.
 
 ### Proving the other half — in a real browser
 
@@ -1244,14 +1290,18 @@ it, pull the network out.
   SERVER HAS ALREADY STORED IT and the reply is still in the air, with the app
   reloaded underneath it. The work must still be on the device — nothing is
   thrown away before the school confirms it — and must not be stored twice when
-  it goes again. 34 checks.
+  it goes again. Also: answers surviving a reload and a returning signal, a
+  connection cut before the hand-in arrives, an ONLINE hand-in whose reply is
+  lost, sending from another page, Try again, the three statuses, and a second
+  child on the same phone seeing none of it. 62 checks.
 * **`npm run check:offline:pwa`** — builds the app and serves it on port 5050
   with `NODE_ENV=production`, which is the only way to exercise the service
   worker: it is deliberately never registered in development, so `npm run dev`
   cannot reach a single line of `sw.js`. Pull the network, reload the WHOLE app,
   and check it starts from the saved shell rather than a dead end, shows the
   saved questions, takes a hand-in, and syncs when the signal returns — and that
-  nothing under `/api/` or `/uploads/` is in any cache. 15 checks. It really does
+  nothing under `/api/` or `/uploads/` is in any cache. The homework is found from
+  the home screen and its answers survive closing the app. 19 checks. It really does
   build, so it is slow; `SKIP_BUILD=1` reuses `dist/` while working on the checks
   themselves. **Stop `npm run dev` first.** It has its own port and build but
   the SAME database (`data/local.db`), and with a dev server running on that

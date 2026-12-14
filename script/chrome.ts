@@ -295,6 +295,11 @@ export class Page {
     await this.send("Fetch.disable").catch(() => { /* the tab may already be gone */ });
   }
 
+  /** Drop a held request, exactly as a connection going dead would. */
+  async failRequest(requestId: string): Promise<void> {
+    await this.send("Fetch.failRequest", { requestId, errorReason: "ConnectionFailed" }).catch(() => { /* already gone */ });
+  }
+
   onRequestPaused(handler: (params: any) => void): void {
     this.connection.on("Fetch.requestPaused", (params, sessionId) => {
       if (sessionId === this.sessionId) handler(params);

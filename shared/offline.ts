@@ -87,7 +87,9 @@ export type SendOutcome =
   /** No connection, or the server did not answer. Try again later. */
   | { kind: "offline" }
   /** The server is having a bad moment (a 500). Worth trying again. */
-  | { kind: "serverError"; message: string }
+  // `keepTrying` means the school never really answered — an ended login, or a
+  // WiFi sign-in page — so it must not use up the child's tries.
+  | { kind: "serverError"; message: string; keepTrying?: boolean }
   /** The server refused, and will refuse again. Stop and tell the child. */
   | { kind: "refused"; message: string };
 
@@ -123,6 +125,7 @@ export function classifyOutcome(outcome: SendOutcome, attempts: number): Decisio
     case "serverError":
       // Something broke at our end. Worth trying again, but not for ever — a
       // child stuck on this needs to be told rather than left with a spinner.
+      if (outcome.keepTrying) return { next: "retry" };
       return attempts + 1 >= MAX_ATTEMPTS
         ? { next: "blocked", message: outcome.message }
         : { next: "retry" };
@@ -155,7 +158,7 @@ export function interpretReply(reply: Reply): SendOutcome {
   if (status === 401) {
     // The login has ended. Trying again is pointless until they sign in, but
     // the work is perfectly good — keep it, and say why.
-    return { kind: "serverError", message: "Sign in again to send your work." };
+    return { kind: "serverError", message: "Sign in again to send your work.", keepTrying: true };
   }
 
   if (status >= 500) {
@@ -163,7 +166,7 @@ export function interpretReply(reply: Reply): SendOutcome {
   }
 
   if (body === null) {
-    return { kind: "serverError", message: "We could not reach the school. We will try again." };
+    return { kind: "serverError", message: "We could not reach the school. We will try again.", keepTrying: true };
   }
 
   if (status >= 200 && status < 300 && body.success === true && typeof body.submission?.id === "number") {
@@ -179,7 +182,48 @@ export function interpretReply(reply: Reply): SendOutcome {
     return { kind: "refused", message: body.message || "Your teacher's system would not accept this." };
   }
 
-  return { kind: "serverError", message: "We could not reach the school. We will try again." };
+  return { kind: "serverError", message: "We could not reach the school. We will try again.", keepTrying: true };
+}
+
+// --- What each homework says about itself ---
+
+/** The three things a child can be told about one piece of homework. */
+export type HomeworkStatus = "notDone" | "onPhone" | "sent";
+
+/**
+ * Where one piece of homework has got to.
+ *
+ * Half-finished work is "notDone", even though its answers are safe on the
+ * phone: calling it "saved" would let a child think they had handed it in.
+ * "sent" needs the school's own word for it, never a guess by the phone.
+ */
+export function homeworkStatus(facts: { atSchool: boolean; waitingToSend: boolean }): HomeworkStatus {
+  if (facts.atSchool) return "sent";
+  return facts.waitingToSend ? "onPhone" : "notDone";
+}
+
+/** The piece of work waiting to be sent for one paper, if there is one. */
+export function waitingFor(items: OutboxItem[], assignmentId: number): OutboxItem | undefined {
+  return items.find((i) => i.assignmentId === assignmentId && (i.state === "pending" || i.state === "sending"));
+}
+
+/**
+ * The answers to put on the screen, one for each question on the paper.
+ *
+ * Earlier lists win. The page passes what is typed NOW before what was saved,
+ * so a paper that loads again can never wipe out what a child has written.
+ */
+export function answersToShow(
+  questionIds: string[],
+  ...sources: (OfflineAnswer[] | null | undefined)[]
+): (OfflineAnswer & { imageUrls: string[] })[] {
+  return questionIds.map((questionId) => {
+    for (const source of sources) {
+      const found = source?.find((a) => a.questionId === questionId);
+      if (found) return { questionId, answerText: found.answerText, imageUrls: found.imageUrls ?? [] };
+    }
+    return { questionId, answerText: "", imageUrls: [] };
+  });
 }
 
 /**
@@ -233,11 +277,17 @@ export function summarise(items: OutboxItem[]): SyncSummary {
 
 /** Plain words, gathered so they can be translated later in one place. */
 export const OFFLINE_TEXT = {
-  saveForOffline: "Save for offline",
-  saving: "Saving...",
-  savedForOffline: "Saved to this device. You can answer it with no internet.",
-  savedAlready: "Saved on this device",
-  cannotSave: "Could not save this to your device. Try again while you have internet.",
+  savedForOffline: "This homework is kept on your phone and your answers are saved as you type. You can finish it with no internet.",
+  cannotSave: "This phone could not keep a copy. Stay online until you have handed this in.",
+
+  statusNotDone: "Not done",
+  statusOnPhone: "Saved on this phone",
+  statusSent: "Sent to school",
+  answersKept: "Answers saved, not handed in yet",
+  waitingLocked: "You have handed this in. It is safe on this phone and will be sent to school when there is internet.",
+  savedHomeworkOnly: "We cannot reach the school right now. This is the homework saved on this phone.",
+  noSavedHomework: "No internet, and no homework is saved on this phone. Open your homework once while you have internet to keep it here.",
+  tryAgain: "Try again",
 
   handedInOffline: "Saved on your phone",
   handedInOfflineDetail:

@@ -11,10 +11,10 @@
  */
 
 import {
-  classifyOutcome, interpretReply, itemsToSend, newClientId, summarise,
-  type OfflineAnswer, type OutboxItem, type Reply, type SendOutcome, type SyncSummary,
+  classifyOutcome, interpretReply, itemsToSend, newClientId, waitingFor,
+  type OfflineAnswer, type OutboxItem, type Reply, type SendOutcome,
 } from "@shared/offline";
-import { allItems, readItem, removeItem, saveItem } from "./offline-db";
+import { allItems, readItem, readPaper, removeItem, removePaper, saveItem } from "./offline-db";
 
 // --- Telling the screens something changed ---
 
@@ -38,10 +38,6 @@ export async function itemsFor(studentId: number): Promise<OutboxItem[]> {
   return all.filter((i) => i.studentId === studentId);
 }
 
-export async function summaryFor(studentId: number): Promise<SyncSummary> {
-  return summarise(await itemsFor(studentId));
-}
-
 // --- Putting work in ---
 
 export interface QueueInput {
@@ -49,45 +45,83 @@ export interface QueueInput {
   assignmentId: number;
   assignmentTitle: string;
   answers: OfflineAnswer[];
-  /**
-   * The id this hand-in already carries, when the page has one.
-   *
-   * The submit page makes an id for EVERY hand-in, online or not, and sends it
-   * with the request. So when an online hand-in fails and lands here instead,
-   * it must keep the id it already used — otherwise a copy that did reach the
-   * school under the old id would not be recognised, and the work would be
-   * stored twice.
-   */
-  clientId?: string;
 }
 
 /**
- * Save a piece of work to be sent later, and note the time by the child's own
- * clock — that is the moment they finished, and it is what the school should
- * count, not whenever the phone next found a signal.
+ * Write a finished piece of work down on the phone, BEFORE any attempt to send
+ * it, and note the time by the child's own clock — that is the moment they
+ * finished, and it is what the school should count.
+ *
+ * Every first hand-in comes through here, online or not. With a connection the
+ * page then sends it itself (`pageIsSending`), because the page is what shows
+ * the treasure and the score. If the app dies in the middle, the work is
+ * already here and is picked up when the app next opens.
+ *
+ * Tapping twice, or handing the same paper in from two tabs, gives back the
+ * piece already waiting instead of making a second one.
  */
-export async function queueSubmission(input: QueueInput): Promise<OutboxItem> {
+export async function writeDownHandIn(input: QueueInput, pageIsSending: boolean): Promise<OutboxItem> {
+  const already = waitingFor(await allItems().then((all) => all.filter((i) => i.studentId === input.studentId)), input.assignmentId);
+  if (already) return already;
+
+  const paper = await readPaper(input.studentId, input.assignmentId);
   const item: OutboxItem = {
-    clientId: input.clientId ?? newClientId(),
+    clientId: paper?.clientId ?? newClientId(),
     studentId: input.studentId,
     assignmentId: input.assignmentId,
     assignmentTitle: input.assignmentTitle,
     answers: input.answers,
     completedAt: new Date().toISOString(),
-    state: "pending",
+    state: pageIsSending ? "sending" : "pending",
+    sendingSince: pageIsSending ? Date.now() : undefined,
     attempts: 0,
   };
   await saveItem(item);
   notify();
   // If the connection came back while they were typing, this goes now.
-  void syncNow(input.studentId);
+  if (!pageIsSending) void syncNow(input.studentId);
   return item;
 }
 
-/** True when this child already has this paper waiting to be sent. */
-export async function isQueued(studentId: number, assignmentId: number): Promise<boolean> {
-  const mine = await itemsFor(studentId);
-  return mine.some((i) => i.assignmentId === assignmentId && i.state !== "blocked");
+/**
+ * The school has said it has this work, so the phone can stop carrying it.
+ *
+ * The saved paper goes first and the queued work last. If the app dies between
+ * the two, the work is simply sent again and recognised.
+ */
+export async function schoolHasIt(item: OutboxItem): Promise<void> {
+  await removePaper(item.studentId, item.assignmentId);
+  await removeItem(item.clientId);
+  notify();
+}
+
+/** The page could not get an answer, so leave the work to be sent later. */
+export async function leaveForLater(clientId: string): Promise<void> {
+  const item = await readItem(clientId);
+  // Gone already means another tab got it to the school. Never bring it back.
+  if (item?.state !== "sending") return;
+  await saveItem({ ...item, state: "pending", sendingSince: undefined });
+  notify();
+  void syncNow(item.studentId);
+}
+
+/**
+ * The school refused, and the child is looking at the reason on the page with
+ * their answers still in front of them. Nothing is lost: the answers also stay
+ * saved with the paper.
+ */
+export async function takeBack(clientId: string): Promise<void> {
+  await removeItem(clientId);
+  notify();
+}
+
+/** Have another go at work that stopped, when the child asks. */
+export async function tryAgain(clientId: string): Promise<void> {
+  const item = await readItem(clientId);
+  if (item?.state !== "blocked") return;
+  await saveItem({ ...item, state: "pending", attempts: 0, message: undefined });
+  notify();
+  void syncNow(item.studentId);
 }
 
 /**
@@ -95,7 +129,7 @@ export async function isQueued(studentId: number, assignmentId: number): Promise
  *
  * Only ever called by the child, from the "needs your attention" list, after
  * they have been shown the server's own reason. Nothing throws work away on its
- * own.
+ * own, and the answers stay with the saved paper so they can be handed in again.
  */
 export async function dismiss(clientId: string): Promise<void> {
   const item = await readItem(clientId);
@@ -184,9 +218,8 @@ async function runSync(studentId: number): Promise<void> {
     if (decision.next === "done") {
       // The order here is the whole promise. The work is only forgotten AFTER
       // the school has confirmed it, never before.
-      await removeItem(item.clientId);
       recordJustSent({ ...item, state: "done", submissionId: decision.submissionId });
-      notify();
+      await schoolHasIt(item);
       continue;
     }
 
@@ -205,10 +238,11 @@ async function runSync(studentId: number): Promise<void> {
     // Retry later. A dead connection does not count as an attempt, so a child
     // in a valley for a week cannot exhaust their tries and lose their work.
     const isNoConnection = outcome.kind === "offline";
+    const countsAsTry = outcome.kind === "serverError" && !outcome.keepTrying;
     await saveItem({
       ...item,
       state: "pending",
-      attempts: isNoConnection ? item.attempts : item.attempts + 1,
+      attempts: countsAsTry ? item.attempts + 1 : item.attempts,
       sendingSince: undefined,
       message: isNoConnection ? undefined : (outcome as { message?: string }).message,
     });
@@ -227,6 +261,8 @@ async function runSync(studentId: number): Promise<void> {
 
 export interface JustSent {
   clientId: string;
+  studentId: number;
+  assignmentId: number;
   assignmentTitle: string;
   submissionId: number;
   at: number;
@@ -238,6 +274,8 @@ function recordJustSent(item: OutboxItem) {
   if (!item.submissionId) return;
   justSent.unshift({
     clientId: item.clientId,
+    studentId: item.studentId,
+    assignmentId: item.assignmentId,
     assignmentTitle: item.assignmentTitle,
     submissionId: item.submissionId,
     at: Date.now(),
@@ -245,16 +283,15 @@ function recordJustSent(item: OutboxItem) {
   justSent.splice(5); // A short list. It is a notice, not a history.
 }
 
-export function recentlySent(): JustSent[] {
-  return justSent;
-}
-
-export function clearRecentlySent(): void {
-  justSent.length = 0;
-  notify();
+/** This child's only: on a shared phone the next child must not see these. */
+export function recentlySent(studentId: number | undefined): JustSent[] {
+  return justSent.filter((s) => s.studentId === studentId);
 }
 
 // --- Starting up ---
+
+/** How often to try again while the app is open and work is waiting. */
+const TRY_EVERY_MS = 60_000;
 
 /**
  * Pick up anything left mid-send by an app that closed, and keep an eye on the
@@ -287,11 +324,16 @@ export async function startSyncing(studentId: number): Promise<() => void> {
   // Coming back to the app is the other moment worth trying: a phone often
   // finds signal while the screen is off, and "online" has long since fired.
   document.addEventListener("visibilitychange", onVisible);
+  // And every minute, for a connection that comes back without saying so — a
+  // WiFi sign-in page once it has been dealt with, say. Costs nothing when
+  // there is nothing waiting.
+  const timer = window.setInterval(onVisible, TRY_EVERY_MS);
 
-  // Both listeners come off together. Named rather than inline for exactly that
-  // reason — an inline one cannot be removed, and would pile up every time the
-  // dashboard was opened.
+  // All three come off together. Named rather than inline for exactly that
+  // reason — an inline one cannot be removed, and would pile up every time
+  // somebody signed in.
   return () => {
+    window.clearInterval(timer);
     window.removeEventListener("online", goSync);
     document.removeEventListener("visibilitychange", onVisible);
   };

@@ -4,7 +4,8 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/components/theme-provider";
-import { AuthProvider } from "@/lib/auth";
+import { AuthProvider, useAuth } from "@/lib/auth";
+import { useOfflineSync } from "@/hooks/use-offline";
 import { LanguageProvider } from "@/lib/i18n";
 import NotFound from "@/pages/not-found";
 import Landing from "@/pages/landing";
@@ -127,6 +128,13 @@ function Router() {
   );
 }
 
+/** Sends a learner's waiting homework from whichever page they are on. */
+function OfflineSync() {
+  const { student } = useAuth();
+  useOfflineSync(student?.id);
+  return null;
+}
+
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
@@ -135,6 +143,7 @@ function App() {
           <AuthProvider>
             <TooltipProvider>
               <Toaster />
+              <OfflineSync />
               <Router />
             </TooltipProvider>
           </AuthProvider>

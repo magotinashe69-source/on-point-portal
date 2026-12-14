@@ -14,7 +14,8 @@
  *             opened with no signal. These are the SAME questions the server
  *             sends any pupil, with the answer key already stripped out by
  *             assignmentForStudent() — so nothing secret is being written to a
- *             shared family phone.
+ *             shared family phone. Beside the questions sit the child's own
+ *             answers so far, and the id the hand-in will carry.
  *   outbox  — work answered offline, waiting to reach the school.
  *
  * What must NEVER live here is a MARK. A saved score would be shown to a child
@@ -22,7 +23,7 @@
  * worse than no mark at all. Results are always fetched live.
  */
 
-import type { OutboxItem } from "@shared/offline";
+import { newClientId, type OfflineAnswer, type OutboxItem } from "@shared/offline";
 
 const DB_NAME = "onpoint-offline";
 const DB_VERSION = 1;
@@ -38,6 +39,16 @@ export interface SavedPaper {
   /** The assignment exactly as the server sent it, answer key already removed. */
   assignment: unknown;
   savedAt: string;
+  /** What the child has written so far. Missing until they write something. */
+  draft?: OfflineAnswer[];
+  /** When those answers were written, to tell them from a last-moment copy. */
+  draftAt?: number;
+  /**
+   * The id this paper's hand-in will carry. Kept here, not in the page's
+   * memory, so closing the app half way through a send cannot give the same
+   * work a second id.
+   */
+  clientId?: string;
 }
 
 /**
@@ -95,19 +106,116 @@ function run<T>(store: string, mode: IDBTransactionMode, job: (s: IDBObjectStore
 
 // --- Papers ---
 
-export function savePaper(paper: SavedPaper): Promise<void> {
-  return run<void>(PAPERS, "readwrite", (s) => s.put(paper));
+/**
+ * Change one saved paper, reading and writing it in a single step.
+ *
+ * One step matters: the questions and the answers share a row, so two separate
+ * steps could let a fresh copy of the questions overwrite an answer saved a
+ * moment before.
+ */
+function changePaper(
+  studentId: number,
+  assignmentId: number,
+  change: (current: SavedPaper | undefined) => SavedPaper | undefined,
+): Promise<SavedPaper | undefined> {
+  return open().then(
+    (db) =>
+      new Promise((resolve, reject) => {
+        const tx = db.transaction(PAPERS, "readwrite");
+        const store = tx.objectStore(PAPERS);
+        let next: SavedPaper | undefined;
+        const reading = store.get(paperKey(studentId, assignmentId));
+        reading.onsuccess = () => {
+          next = change(reading.result as SavedPaper | undefined);
+          if (next) store.put(next);
+        };
+        // Only "complete" means it is really on the phone.
+        tx.oncomplete = () => resolve(next);
+        tx.onerror = () => reject(tx.error ?? new Error("Offline storage failed."));
+        tx.onabort = () => reject(tx.error ?? new Error("Offline storage failed."));
+      }),
+  );
 }
 
-export function readPaper(studentId: number, assignmentId: number): Promise<SavedPaper | undefined> {
-  return run<SavedPaper | undefined>(PAPERS, "readonly", (s) => s.get(paperKey(studentId, assignmentId)));
+/** Keep the questions of a paper, leaving any answers already saved alone. */
+export function keepPaper(studentId: number, assignmentId: number, assignment: unknown): Promise<SavedPaper | undefined> {
+  return changePaper(studentId, assignmentId, (current) => ({
+    key: paperKey(studentId, assignmentId),
+    studentId,
+    assignmentId,
+    assignment,
+    savedAt: new Date().toISOString(),
+    draft: current?.draft,
+    draftAt: current?.draftAt,
+    clientId: current?.clientId ?? newClientId(),
+  }));
 }
 
-export function allPapers(): Promise<SavedPaper[]> {
-  return run<SavedPaper[]>(PAPERS, "readonly", (s) => s.getAll());
+/**
+ * Keep the answers so far. Does nothing when the paper is not on the phone,
+ * so a late save cannot bring back a paper the school already has.
+ */
+export async function keepDraft(studentId: number, assignmentId: number, draft: OfflineAnswer[]): Promise<SavedPaper | undefined> {
+  const draftAt = Date.now();
+  const paper = await changePaper(studentId, assignmentId, (current) => (current ? { ...current, draft, draftAt } : undefined));
+  // Safely in the store now, so an older last-moment copy has done its job.
+  const copy = lastMomentCopy(studentId, assignmentId);
+  if (copy && copy.at <= draftAt) forgetLastMomentCopy(studentId, assignmentId);
+  return paper;
+}
+
+// --- The last moment before the app closes ---
+//
+// IndexedDB needs a moment to finish, and a closing app does not give it one: a
+// real test lost the last answers that way. localStorage writes at once, so as
+// the app is hidden the answers are also put there, and folded back into the
+// paper the next time it is read. Answers only, for one child and one paper.
+
+interface LastMomentCopy { at: number; draft: OfflineAnswer[] }
+
+function lastMomentKey(studentId: number, assignmentId: number): string {
+  return `onpoint-last-answers:${paperKey(studentId, assignmentId)}`;
+}
+
+export function keepLastMomentCopy(studentId: number, assignmentId: number, draft: OfflineAnswer[]): void {
+  try {
+    const copy: LastMomentCopy = { at: Date.now(), draft };
+    localStorage.setItem(lastMomentKey(studentId, assignmentId), JSON.stringify(copy));
+  } catch { /* full or not allowed: the ordinary save is still on its way */ }
+}
+
+function lastMomentCopy(studentId: number, assignmentId: number): LastMomentCopy | null {
+  try {
+    const copy = JSON.parse(localStorage.getItem(lastMomentKey(studentId, assignmentId)) ?? "null");
+    return copy && typeof copy.at === "number" && Array.isArray(copy.draft) ? copy : null;
+  } catch {
+    return null;
+  }
+}
+
+function forgetLastMomentCopy(studentId: number, assignmentId: number): void {
+  try { localStorage.removeItem(lastMomentKey(studentId, assignmentId)); } catch { /* nothing to forget */ }
+}
+
+/** The paper with whichever answers are newer: its own, or the last-moment copy. */
+function withNewestAnswers(paper: SavedPaper): SavedPaper {
+  const copy = lastMomentCopy(paper.studentId, paper.assignmentId);
+  return copy && copy.at > (paper.draftAt ?? 0) ? { ...paper, draft: copy.draft, draftAt: copy.at } : paper;
+}
+
+export async function readPaper(studentId: number, assignmentId: number): Promise<SavedPaper | undefined> {
+  const paper = await run<SavedPaper | undefined>(PAPERS, "readonly", (s) => s.get(paperKey(studentId, assignmentId)));
+  return paper && withNewestAnswers(paper);
+}
+
+/** The papers saved for ONE child. A brother's or sister's are never returned. */
+export async function papersFor(studentId: number): Promise<SavedPaper[]> {
+  const all = await run<SavedPaper[]>(PAPERS, "readonly", (s) => s.getAll());
+  return all.filter((p) => p.studentId === studentId).map(withNewestAnswers);
 }
 
 export function removePaper(studentId: number, assignmentId: number): Promise<void> {
+  forgetLastMomentCopy(studentId, assignmentId);
   return run<void>(PAPERS, "readwrite", (s) => s.delete(paperKey(studentId, assignmentId)));
 }
 

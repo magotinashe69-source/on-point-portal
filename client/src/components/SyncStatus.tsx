@@ -15,22 +15,20 @@ import { useState } from "react";
 import { Link } from "wouter";
 import { useT } from "@/lib/i18n";
 import { useOnline, useOutbox } from "@/hooks/use-offline";
-import { dismiss, recentlySent } from "@/lib/outbox";
+import { dismiss, recentlySent, tryAgain } from "@/lib/outbox";
 import { Button } from "@/components/ui/button";
 import { CloudOff, RefreshCw, CheckCircle2, AlertTriangle, ChevronDown, ChevronUp } from "lucide-react";
 
 interface Props {
   studentId: number | undefined;
-  /** True on the dashboard, which is the page that owns the syncing. */
-  driveSync?: boolean;
 }
 
-export function SyncStatus({ studentId, driveSync = false }: Props) {
+export function SyncStatus({ studentId }: Props) {
   const t = useT();
   const online = useOnline();
-  const { items, summary, retry } = useOutbox(studentId, driveSync);
+  const { items, summary, retry } = useOutbox(studentId);
   const [open, setOpen] = useState(false);
-  const sent = recentlySent();
+  const sent = recentlySent(studentId);
 
   const waiting = items.filter((i) => i.state !== "blocked");
   const blocked = items.filter((i) => i.state === "blocked");
@@ -125,6 +123,15 @@ export function SyncStatus({ studentId, driveSync = false }: Props) {
                       {/* The server's own words. A child is told what actually
                           happened, not a shrug. */}
                       <span className="text-muted-foreground block text-xs">{item.message}</span>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-7 px-2 text-xs mt-1 mr-1"
+                        onClick={() => void tryAgain(item.clientId)}
+                        data-testid={`button-try-again-${item.assignmentId}`}
+                      >
+                        {t.offline.tryAgain}
+                      </Button>
                       <Button
                         variant="ghost"
                         size="sm"

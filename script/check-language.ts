@@ -272,7 +272,7 @@ async function main() {
 
   check(paperPage.includes(pt.submit.instructions), "the labels are in Portuguese", pt.submit.instructions);
   check(paperPage.includes(pt.submit.handIn), "including the hand-in button", pt.submit.handIn);
-  check(paperPage.includes(pt.offline.saveForOffline), "and the offline wording", pt.offline.saveForOffline);
+  check(paperPage.includes(pt.offline.statusNotDone), "and the offline wording", pt.offline.statusNotDone);
 
   // THE RULE. The teacher wrote these; nothing may touch them.
   check(paperPage.includes(QUESTION), "the teacher's QUESTION is word for word as they typed it", QUESTION);

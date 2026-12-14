@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useLocation, Link, useParams } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -19,7 +19,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { LanguageToggle } from "@/components/language-toggle";
 import { serverMessage, useT } from "@/lib/i18n";
-import { ArrowLeft, Loader2, Send, Calendar, BookOpen, Edit, AlertTriangle, ImagePlus, X, FileText, Paperclip, Circle, CheckCircle2, Download, CloudOff } from "lucide-react";
+import { ArrowLeft, Loader2, Send, Calendar, BookOpen, Edit, AlertTriangle, ImagePlus, X, FileText, Paperclip, Circle, CheckCircle2, CloudOff, Smartphone } from "lucide-react";
 import { AttachmentDisplay } from "@/components/FileAttachmentZone";
 import { Lightbox } from "@/components/Lightbox";
 import { useUpload } from "@/hooks/use-upload";
@@ -31,14 +31,19 @@ import { setPendingResources } from "@/lib/dream-handoff";
 import type { Wallet } from "@shared/dreamworld";
 import logoPath from "@assets/logo.webp";
 // --- Offline mode ---
-// A child with no signal must still be able to open a paper they saved and hand
-// it in. The questions come from this device; the answers wait in the outbox.
-import { newClientId } from "@shared/offline";
-import { readPaper, savePaper } from "@/lib/offline-db";
-import { queueSubmission } from "@/lib/outbox";
-import { useOnline } from "@/hooks/use-offline";
+// A child with no signal must still be able to open a paper they have opened
+// before, carry on answering it, and hand it in. The questions and the answers
+// so far are kept on this device; finished work waits in the outbox.
+import { answersToShow, homeworkStatus, interpretReply, newClientId, waitingFor, type OutboxItem } from "@shared/offline";
+import { keepDraft, keepLastMomentCopy, keepPaper, readPaper, removePaper, type SavedPaper } from "@/lib/offline-db";
+import { leaveForLater, recentlySent, schoolHasIt, takeBack, writeDownHandIn } from "@/lib/outbox";
+import { useOnline, useOutbox } from "@/hooks/use-offline";
+import { HomeworkStatus } from "@/components/HomeworkStatus";
 
 const MIN_ANSWER_LENGTH = 30;
+
+/** How long after the last key press the answers are written to the phone. */
+const SAVE_ANSWERS_AFTER_MS = 500;
 
 const answerSchema = z.object({
   questionId: z.string(),
@@ -61,8 +66,14 @@ interface ThinAnswer {
   charCount: number;
 }
 
+/** A fresh page for each paper, so one paper's answers never reach another. */
 export default function SubmitAssignment() {
   const { id } = useParams<{ id: string }>();
+  const { student } = useAuth();
+  return <HomeworkPage key={`${student?.id}:${id}`} id={id} />;
+}
+
+function HomeworkPage({ id }: { id: string }) {
   const [, setLocation] = useLocation();
   const { student } = useAuth();
   const { toast } = useToast();
@@ -91,32 +102,28 @@ export default function SubmitAssignment() {
     enabled: !!student && !!id,
   });
 
-  const { data: existingSubmissions } = useQuery<ExistingSubmission[]>({
+  const { data: existingSubmissions, isError: submissionsFailed } = useQuery<ExistingSubmission[]>({
     queryKey: ["/api/submissions", { assignmentId: id, studentId: student?.id }],
     enabled: !!student && !!id,
   });
 
   const online = useOnline();
 
-  // The copy of this paper saved on this phone, if the child downloaded it.
-  // This is what makes answering with no signal possible at all.
-  const [savedPaper, setSavedPaper] = useState<Assignment | null>(null);
-  const [isSavedOffline, setIsSavedOffline] = useState(false);
-  const [savingPaper, setSavingPaper] = useState(false);
+  // This paper as kept on this phone: the questions, and the answers so far.
+  // undefined means "not looked yet", which is not the same as null, "none".
+  const [savedPaper, setSavedPaper] = useState<SavedPaper | null | undefined>(undefined);
+  // True once the phone has refused to keep something. The child is told.
+  const [cannotKeep, setCannotKeep] = useState(false);
 
   useEffect(() => {
-    if (!student || !id) return;
+    if (!student) return;
     readPaper(student.id, parseInt(id))
-      .then((paper) => {
-        if (!paper) return;
-        setSavedPaper(paper.assignment as Assignment);
-        setIsSavedOffline(true);
-      })
-      .catch(() => { /* no offline storage on this device — carry on as normal */ });
+      .then((paper) => setSavedPaper(paper ?? null))
+      .catch(() => setSavedPaper(null)); // no offline storage here — carry on as normal
   }, [student, id]);
 
   // The paper from the server when there is one, otherwise the saved copy.
-  const assignment = liveAssignment ?? savedPaper ?? undefined;
+  const assignment = liveAssignment ?? (savedPaper?.assignment as Assignment | undefined);
 
   // Whether this page can actually reach the school.
   //
@@ -128,44 +135,19 @@ export default function SubmitAssignment() {
   // server could not be reached, we are offline, whatever the phone claims.
   const cannotReachSchool = !online || (assignmentFailed && !liveAssignment && !!savedPaper);
 
-  // Keep an already-saved paper up to date whenever the real one loads, so a
-  // child who saved it last week does not answer last week's questions.
-  useEffect(() => {
-    if (!student || !liveAssignment || !isSavedOffline) return;
-    void savePaper({
-      key: `${student.id}:${liveAssignment.id}`,
-      studentId: student.id,
-      assignmentId: liveAssignment.id,
-      assignment: liveAssignment,
-      savedAt: new Date().toISOString(),
-    }).catch(() => { /* best effort */ });
-  }, [student, liveAssignment, isSavedOffline]);
-
-  async function handleSavePaper() {
-    if (!student || !liveAssignment) return;
-    setSavingPaper(true);
-    try {
-      await savePaper({
-        key: `${student.id}:${liveAssignment.id}`,
-        studentId: student.id,
-        assignmentId: liveAssignment.id,
-        // Exactly what the server sent, which already has the answer key
-        // stripped out of it by assignmentForStudent().
-        assignment: liveAssignment,
-        savedAt: new Date().toISOString(),
-      });
-      setIsSavedOffline(true);
-      setSavedPaper(liveAssignment);
-      toast({ title: t.offline.savedAlready, description: t.offline.savedForOffline });
-    } catch {
-      toast({ title: t.submit.notSaved, description: t.offline.cannotSave, variant: "destructive" });
-    } finally {
-      setSavingPaper(false);
-    }
-  }
+  // Finished work for this paper still on its way to the school.
+  const { items: outboxItems, loaded: outboxLoaded } = useOutbox(student?.id);
+  const waitingItem = waitingFor(outboxItems, parseInt(id));
+  // Sent a moment ago, and the list from the school has not caught up yet.
+  const [handedInHere, setHandedInHere] = useState(false);
+  const justArrived = handedInHere || recentlySent(student?.id).some((s) => s.assignmentId === parseInt(id));
 
   const existingSubmission = existingSubmissions?.[0];
   const isEditing = !!existingSubmission;
+  // Handed in, but not something that can be changed yet. Changing it now would
+  // leave the phone and the school holding two different versions.
+  const isWaiting = !isEditing && (!!waitingItem || justArrived);
+  const status = homeworkStatus({ atSchool: isEditing || justArrived, waitingToSend: !!waitingItem });
   const isMarked = existingSubmission?.status === "MARKED";
   // Auto-marked assignments can be retried, so they stay editable even once
   // they show as "marked".
@@ -187,43 +169,106 @@ export default function SubmitAssignment() {
     },
   });
 
+  // Whose answers the boxes are showing: "new" for work not handed in yet, or
+  // the id of the submission being changed. null until they are first filled.
+  const filledFor = useRef<string | null>(null);
+
   useEffect(() => {
-    if (assignment) {
-      const answers = assignment.questions.map((q) => {
-        const existingAnswer = existingSubmission?.answers?.find(a => a.questionId === q.id);
-        return {
-          questionId: q.id,
-          answerText: existingAnswer?.answerText || "",
-          imageUrls: existingAnswer?.imageUrls || [],
-        };
-      });
-      form.reset({ answers });
-    }
-  }, [assignment, existingSubmission, form]);
-
-  // The id THIS hand-in will carry, made once and reused for every attempt —
-  // online, offline, and any retry after a failure. It is what lets the server
-  // recognise the same work arriving twice, so it can never be stored twice.
-  //
-  // It is sent on an ordinary online hand-in too, not just an offline one. That
-  // is what makes the fallback below safe: if the request left the phone and
-  // the reply was lost, the queued retry is recognised rather than duplicated.
-  const clientIdRef = useRef<string | null>(null);
-  function handInId() {
-    if (!clientIdRef.current) clientIdRef.current = newClientId();
-    return clientIdRef.current;
-  }
-
-  /** Keep the work on this phone and tell the child it is safe. */
-  async function handInOffline(values: SubmitForm) {
-    if (!student || !assignment) return;
-    await queueSubmission({
-      clientId: handInId(),
-      studentId: student.id,
-      assignmentId: assignment.id,
-      assignmentTitle: assignment.title,
-      answers: values.answers,
+    // Wait until the phone has been read, or blank boxes would appear first and
+    // then be mistaken for what the child wrote.
+    if (!assignment || savedPaper === undefined || !outboxLoaded) return;
+    const questionIds = assignment.questions.map((q) => q.id);
+    const fillFor = existingSubmission ? `submission:${existingSubmission.id}` : "new";
+    // The paper can load again at any moment — the signal coming back is enough.
+    // What is already typed always wins over what was saved.
+    const typedNow = filledFor.current === fillFor ? form.getValues("answers") : null;
+    form.reset({
+      answers: existingSubmission
+        ? answersToShow(questionIds, typedNow, existingSubmission.answers)
+        : answersToShow(questionIds, typedNow, waitingItem?.answers, savedPaper?.draft),
     });
+    filledFor.current = fillFor;
+  }, [assignment, existingSubmission, savedPaper, outboxLoaded, waitingItem, form]);
+
+  // --- Keeping this homework on the phone ---
+
+  // Finished work is already written down whole, so its answers are left alone.
+  const isWaitingNow = useRef(isWaiting);
+  isWaitingNow.current = isWaiting;
+
+  // Write the answers down shortly after the child stops typing, and at once
+  // when the app is hidden or closed: a phone often gives no other warning.
+  const saveTimer = useRef<number | null>(null);
+  const saveAnswersNow = useCallback(async () => {
+    if (saveTimer.current === null) return; // nothing new to save
+    window.clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    // Only a first attempt. Work already at the school is changed there.
+    if (!student || filledFor.current !== "new" || isWaitingNow.current) return;
+    try {
+      await keepDraft(student.id, parseInt(id), form.getValues("answers"));
+    } catch {
+      setCannotKeep(true);
+    }
+  }, [student, id, form]);
+
+  useEffect(() => {
+    const typing = form.watch(() => {
+      if (filledFor.current !== "new") return;
+      if (saveTimer.current !== null) window.clearTimeout(saveTimer.current);
+      saveTimer.current = window.setTimeout(() => void saveAnswersNow(), SAVE_ANSWERS_AFTER_MS);
+    });
+    const onLeave = () => {
+      if (!student || filledFor.current !== "new" || isWaitingNow.current) return;
+      // Both: the copy is there at once if the app is closing, and the ordinary
+      // save replaces it if the app was only put aside.
+      const answers = form.getValues("answers");
+      keepLastMomentCopy(student.id, parseInt(id), answers);
+      void saveAnswersNow();
+    };
+    const onHide = () => { if (document.visibilityState === "hidden") onLeave(); };
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", onLeave);
+    return () => {
+      typing.unsubscribe();
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", onLeave);
+      void saveAnswersNow();
+    };
+  }, [form, saveAnswersNow, student, id]);
+
+  // Opening a homework while online is all it takes to keep it. What is kept is
+  // exactly what the server sent, which already has the answer key stripped out
+  // of it by assignmentForStudent(). Once the school has the work the phone has
+  // no more use for it, and it is removed.
+  const notHandedInYet = !isEditing && !isWaiting && (existingSubmissions !== undefined || submissionsFailed);
+  useEffect(() => {
+    if (!student || !liveAssignment || savedPaper === undefined || !outboxLoaded) return;
+    if (isEditing) {
+      void removePaper(student.id, liveAssignment.id).catch(() => { /* tidying only */ });
+      return;
+    }
+    if (!notHandedInYet) return;
+    keepPaper(student.id, liveAssignment.id, liveAssignment)
+      .then((paper) => {
+        setSavedPaper((current) => current ?? paper ?? null);
+        // Anything typed before the paper was on the phone had nowhere to go.
+        if (filledFor.current === "new" && form.getValues("answers").some((a) => a.answerText)) {
+          return keepDraft(student.id, liveAssignment.id, form.getValues("answers")).then(() => undefined);
+        }
+      })
+      .catch(() => setCannotKeep(true));
+    // savedPaper is only here to wait for the first read, so its answers are
+    // not a reason to save the questions again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [student, liveAssignment, savedPaper === undefined, outboxLoaded, isEditing, notHandedInYet, form]);
+
+  // Used only when this phone cannot store anything. Otherwise the id is kept
+  // with the paper — see writeDownHandIn().
+  const spareId = useRef<string | null>(null);
+
+  /** Tell the child their work is safe, and go back to the home screen. */
+  function keptForLater() {
     toast({
       title: t.offline.handedInOffline,
       description: t.offline.handedInOfflineDetail,
@@ -232,10 +277,14 @@ export default function SubmitAssignment() {
   }
 
   async function doSubmit(values: SubmitForm) {
-    if (!student || !assignment) return;
+    if (!student || !assignment || isWaiting) return;
 
     setIsLoading(true);
+    // The work as written down on this phone, once it has been.
+    let written: OutboxItem | null = null;
     try {
+      await saveAnswersNow();
+
       // No connection. Their work is finished, so it is saved here rather than
       // refused with an error — which is what used to happen, and what makes a
       // child think they have lost an evening's work.
@@ -243,9 +292,24 @@ export default function SubmitAssignment() {
       // Only for a FIRST hand-in: changing work already handed in has to be
       // done against the server, or two phones could each save a different
       // version and one would quietly win.
-      if (cannotReachSchool && !isEditing) {
-        await handInOffline(values);
-        return;
+      if (!isEditing) {
+        try {
+          // Written down BEFORE it is sent, so an app that dies in the middle
+          // still has it. With a connection this page does the sending.
+          written = await writeDownHandIn({
+            studentId: student.id,
+            assignmentId: assignment.id,
+            assignmentTitle: assignment.title,
+            answers: values.answers,
+          }, !cannotReachSchool);
+        } catch (storageError) {
+          // No storage on this phone. Online it can still be sent the old way.
+          if (cannotReachSchool) throw storageError;
+        }
+        if (cannotReachSchool) {
+          keptForLater();
+          return;
+        }
       }
 
       let response;
@@ -259,11 +323,26 @@ export default function SubmitAssignment() {
           assignmentId: assignment.id,
           studentId: student.id,
           answers: values.answers,
-          clientSubmissionId: handInId(),
+          // Kept for every attempt, so the server can recognise the same work
+          // arriving twice — after a lost reply, say — and store it once.
+          clientSubmissionId: written?.clientId ?? (spareId.current ??= newClientId()),
         });
       }
 
       const data = await response.json();
+
+      if (!isEditing) {
+        const outcome = interpretReply({ status: response.status, body: data });
+        // Neither a yes nor a no we understand: treat it as not arrived.
+        if (outcome.kind !== "accepted" && outcome.kind !== "refused") throw new Error("No clear answer");
+        if (outcome.kind === "accepted") {
+          setHandedInHere(true);
+          // Best effort. If it fails the work is sent again and recognised.
+          if (written) await schoolHasIt(written).catch(() => {});
+        } else if (written) {
+          await takeBack(written.clientId).catch(() => {});
+        }
+      }
 
       if (data.success) {
         queryClient.invalidateQueries({ queryKey: ["/api/submissions"] });
@@ -314,14 +393,13 @@ export default function SubmitAssignment() {
       // work, so keep it and send it later rather than throwing it away with a
       // "check your connection". Safe even if it DID reach the school and only
       // the reply was lost, because it carried an id the server recognises.
-      if (!isEditing) {
-        try {
-          await handInOffline(values);
-          return;
-        } catch {
-          // No offline storage either. Fall through to the message below, which
-          // at least leaves their answers on the screen to try again.
-        }
+      //
+      // With no storage on this phone there is nothing written down, and the
+      // message below at least leaves their answers on the screen to try again.
+      if (written) {
+        await leaveForLater(written.clientId).catch(() => { /* picked up when the app next opens */ });
+        keptForLater();
+        return;
       }
       toast({
         title: t.submit.notHandedIn,
@@ -371,6 +449,7 @@ export default function SubmitAssignment() {
   const answerFileRefs = useRef<Record<number, HTMLInputElement | null>>({});
 
   const handleAnswerFileDrop = async (index: number, files: FileList | File[]) => {
+    if (isWaiting) return; // handed in already, so nothing more can be added
     // A photo has to be uploaded to the school, so it cannot wait on the phone
     // the way typed answers can. Say so plainly instead of failing silently.
     if (cannotReachSchool) {
@@ -480,6 +559,7 @@ export default function SubmitAssignment() {
                 <div className="flex items-center gap-3 mb-2 flex-wrap">
                   <CardTitle className="text-2xl">{assignment.title}</CardTitle>
                   <Badge variant="outline">{assignment.subject}</Badge>
+                  <HomeworkStatus status={status} testId="homework-status" />
                 </div>
                 <CardDescription className="flex items-center gap-4 flex-wrap">
                   <span className="flex items-center gap-1">
@@ -498,37 +578,16 @@ export default function SubmitAssignment() {
                   <p className="whitespace-pre-wrap text-sm">{assignment.instructions}</p>
                 </div>
 
-                {/* Save the questions onto this phone, so the paper opens with
-                    no signal. Only the questions — the answers are queued
-                    separately, and a mark is never kept on a device. */}
-                <div className="flex items-center gap-2 flex-wrap">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={handleSavePaper}
-                    disabled={savingPaper || !online || !liveAssignment}
-                    data-testid="button-save-offline"
+                {/* Opening it is what keeps it: there is no button to remember. */}
+                {!isEditing && !isWaiting && (cannotKeep || savedPaper) && (
+                  <p
+                    className="text-xs text-muted-foreground flex items-center gap-1.5"
+                    data-testid={cannotKeep ? "text-cannot-save" : "text-saved-offline"}
                   >
-                    {savingPaper ? (
-                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                    ) : isSavedOffline ? (
-                      <CheckCircle2 className="h-4 w-4 mr-2 text-green-600" />
-                    ) : (
-                      <Download className="h-4 w-4 mr-2" />
-                    )}
-                    {savingPaper
-                      ? t.offline.saving
-                      : isSavedOffline
-                        ? t.offline.savedAlready
-                        : t.offline.saveForOffline}
-                  </Button>
-                  {isSavedOffline && (
-                    <span className="text-xs text-muted-foreground" data-testid="text-saved-offline">
-                      {t.offline.savedForOffline}
-                    </span>
-                  )}
-                </div>
+                    {cannotKeep ? <AlertTriangle className="h-3.5 w-3.5 shrink-0" /> : <Smartphone className="h-3.5 w-3.5 shrink-0" />}
+                    {cannotKeep ? t.offline.cannotSave : t.offline.savedForOffline}
+                  </p>
+                )}
                 {assignment.attachments && assignment.attachments.length > 0 && (
                   <div className="p-4 border rounded-md space-y-2">
                     <h3 className="font-semibold flex items-center gap-2 text-sm">
@@ -541,7 +600,14 @@ export default function SubmitAssignment() {
               </CardContent>
             </Card>
 
-            {cannotReachSchool && (
+            {isWaiting && waitingItem && (
+              <Alert className="mb-6" data-testid="alert-waiting-to-send">
+                <Smartphone className="h-4 w-4" />
+                <AlertDescription>{t.offline.waitingLocked}</AlertDescription>
+              </Alert>
+            )}
+
+            {cannotReachSchool && !isWaiting && (
               <Alert className="mb-6" data-testid="alert-offline-paper">
                 <CloudOff className="h-4 w-4" />
                 <AlertDescription>
@@ -553,7 +619,9 @@ export default function SubmitAssignment() {
             )}
 
             <Form {...form}>
-              <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+              <form onSubmit={form.handleSubmit(onSubmit)}>
+                {/* Handed in and waiting to be sent: to be read, not changed. */}
+                <fieldset disabled={isWaiting} className="space-y-6 min-w-0">
                 {assignment.questions.map((question, index) => (
                   <Card key={question.id}>
                     <CardHeader>
@@ -817,7 +885,7 @@ export default function SubmitAssignment() {
                   type="submit"
                   className="w-full"
                   size="lg"
-                  disabled={isLoading || lockedByTeacherMark || (cannotReachSchool && isEditing)}
+                  disabled={isLoading || isWaiting || lockedByTeacherMark || (cannotReachSchool && isEditing)}
                   data-testid="button-submit"
                 >
                   {isLoading ? (
@@ -833,6 +901,7 @@ export default function SubmitAssignment() {
                     ? t.submit.updateAnswers
                     : t.submit.handIn}
                 </Button>
+                </fieldset>
               </form>
             </Form>
           </>

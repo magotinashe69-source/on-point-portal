@@ -32,9 +32,13 @@ import { isPrimaryForm } from "@shared/schema";
 import { XpLevelBar } from "@/components/XpLevelBar";
 import { StreakFlame } from "@/components/StreakFlame";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
-// Offline mode: the dashboard is the page that owns the syncing, because it is
-// the one a child always comes back to.
+// Offline mode: what is waiting to be sent, and the homework kept on this phone.
 import { SyncStatus } from "@/components/SyncStatus";
+import { HomeworkStatus } from "@/components/HomeworkStatus";
+import { homeworkStatus, waitingFor } from "@shared/offline";
+import { useOutbox, useSavedPapers } from "@/hooks/use-offline";
+import { recentlySent } from "@/lib/outbox";
+import { removePaper } from "@/lib/offline-db";
 import { TodaysLessons } from "@/components/TodaysLessons";
 import logoPath from "@assets/logo.webp";
 
@@ -123,6 +127,19 @@ export default function StudentDashboard() {
 
   const t = useT();
 
+  const { items: outboxItems } = useOutbox(student?.id);
+  const savedPapers = useSavedPapers(student?.id);
+
+  // Homework the school already has is of no more use on this phone. Usually it
+  // went from here, but it may have been handed in from another phone.
+  useEffect(() => {
+    if (!student || !submissions) return;
+    const atSchool = new Set(submissions.map((s) => s.assignmentId));
+    savedPapers
+      .filter((p) => atSchool.has(p.assignmentId))
+      .forEach((p) => { void removePaper(student.id, p.assignmentId).catch(() => { /* tidying only */ }); });
+  }, [student, submissions, savedPapers]);
+
   const handleLogout = () => {
     logout();
     setLocation("/");
@@ -130,8 +147,18 @@ export default function StudentDashboard() {
 
   if (!student) return null;
 
-  const submittedAssignmentIds = new Set(submissions?.map(s => s.assignmentId) || []);
-  const pendingAssignments = assignments?.filter(a => !submittedAssignmentIds.has(a.id)) || [];
+  const submittedAssignmentIds = new Set([
+    ...(submissions ?? []).map(s => s.assignmentId),
+    // Sent a moment ago, before the list above has been asked for again.
+    ...recentlySent(student.id).map(s => s.assignmentId),
+  ]);
+  // With no list from the school, show the homework kept on this phone. It is
+  // never shown as "no homework", which would be untrue.
+  const showingSavedOnly = !assignments && !assignmentsLoading;
+  const homeworkList = assignments ?? (showingSavedOnly ? savedPapers.map(p => p.assignment as Assignment) : []);
+  const pendingAssignments = homeworkList.filter(a => !submittedAssignmentIds.has(a.id));
+  const hasSavedAnswers = (assignmentId: number) =>
+    !!savedPapers.find(p => p.assignmentId === assignmentId)?.draft?.some(a => a.answerText.trim());
   const markedSubmissions = submissions?.filter(s => s.status === "MARKED") || [];
   const pendingSubmissions = submissions?.filter(s => s.status === "SUBMITTED") || [];
 
@@ -187,10 +214,10 @@ export default function StudentDashboard() {
         </ErrorBoundary>
 
         {/* Work answered with no signal, and how far it has got. Shows nothing
-            at all on an ordinary connected day. `driveSync` means this page is
-            the one that starts the sending. */}
+            at all on an ordinary connected day. The sending itself is started
+            in App.tsx, so it runs whichever page the child is on. */}
         <ErrorBoundary label="sync-status">
-          <SyncStatus studentId={student.id} driveSync />
+          <SyncStatus studentId={student.id} />
         </ErrorBoundary>
 
         {/* Level + XP progress with the daily streak flame beside it. Both come
@@ -495,9 +522,12 @@ export default function StudentDashboard() {
                 </div>
               ) : pendingAssignments.length > 0 ? (
                 <div className="space-y-3 max-h-[400px] overflow-y-auto pr-1">
+                  {showingSavedOnly && (
+                    <p className="text-sm text-muted-foreground" data-testid="text-saved-homework-only">{t.offline.savedHomeworkOnly}</p>
+                  )}
                   {pendingAssignments.map((assignment) => (
                     <Link key={assignment.id} href={`/student/submit/${assignment.id}`}>
-                      <div className="flex items-center justify-between p-4 rounded-md border hover-elevate cursor-pointer">
+                      <div className="flex items-center justify-between p-4 rounded-md border hover-elevate cursor-pointer" data-testid={`row-homework-${assignment.id}`}>
                         <div className="flex items-center gap-3">
                           <FileText className="h-5 w-5 text-primary" />
                           <div>
@@ -513,6 +543,15 @@ export default function StudentDashboard() {
                                 )}
                                 {isOverdue(assignment.dueDate) ? t.studentDash.overdue : t.studentDash.dueOn(new Date(assignment.dueDate).toLocaleDateString())}
                               </span>
+                            </div>
+                            <div className="flex items-center gap-2 flex-wrap mt-1">
+                              <HomeworkStatus
+                                status={homeworkStatus({ atSchool: false, waitingToSend: !!waitingFor(outboxItems, assignment.id) })}
+                                testId={`status-homework-${assignment.id}`}
+                              />
+                              {!waitingFor(outboxItems, assignment.id) && hasSavedAnswers(assignment.id) && (
+                                <span className="text-xs text-muted-foreground" data-testid={`answers-kept-${assignment.id}`}>{t.offline.answersKept}</span>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -532,6 +571,8 @@ export default function StudentDashboard() {
                 </div>
               ) : assignmentsFailed ? (
                 <QueryError error={assignmentsError} what={t.errors.thing.yourHomework} role="student" onRetry={() => refetchAssignments()} data-testid="assignments-load-error" />
+              ) : showingSavedOnly ? (
+                <p className="text-center py-8 text-muted-foreground" data-testid="text-no-saved-homework">{t.offline.noSavedHomework}</p>
               ) : (
                 <div className="text-center py-8">
                   <CheckCircle className="h-12 w-12 mx-auto text-primary mb-4" />
@@ -551,30 +592,11 @@ export default function StudentDashboard() {
                 <div className="flex items-center justify-center py-8">
                   <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
                 </div>
-              ) : markedSubmissions.length > 0 ? (
+              ) : pendingSubmissions.length + markedSubmissions.length > 0 ? (
                 <div className="space-y-3 max-h-[400px] overflow-y-auto pr-1">
-                  {markedSubmissions.map((submission) => (
-                    <Link key={submission.id} href={`/student/results/${submission.id}`}>
-                      <div className="flex items-center justify-between p-4 rounded-md border hover-elevate cursor-pointer">
-                        <div className="flex items-center gap-3">
-                          <CheckCircle className="h-5 w-5 text-primary" />
-                          <div>
-                            <p className="font-medium">{submission.assignmentTitle || t.studentDash.assignmentFallback}</p>
-                            <p className="text-sm text-muted-foreground">
-                              {t.studentDash.handedInOn(new Date(submission.submittedAt).toLocaleDateString())}
-                            </p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <Badge variant="default">{t.studentDash.viewResults}</Badge>
-                          <ArrowRight className="h-4 w-4 text-muted-foreground" />
-                        </div>
-                      </div>
-                    </Link>
-                  ))}
-                </div>
-              ) : pendingSubmissions.length > 0 ? (
-                <div className="space-y-3">
+                  {/* Both lists. Work still being marked used to be hidden as
+                      soon as anything else was marked, so a child could not see
+                      that it had reached the school. */}
                   {pendingSubmissions.map((submission) => (
                     <Link key={submission.id} href={`/student/submit/${submission.assignmentId}`}>
                       <div className="flex items-center justify-between p-4 rounded-md border hover-elevate cursor-pointer" data-testid={`row-pending-submission-${submission.id}`}>
@@ -585,11 +607,36 @@ export default function StudentDashboard() {
                             <p className="text-sm text-muted-foreground">
                               {t.studentDash.handedInOn(new Date(submission.submittedAt).toLocaleDateString())}
                             </p>
+                            <div className="mt-1">
+                              <HomeworkStatus status="sent" testId={`status-homework-${submission.assignmentId}`} />
+                            </div>
                           </div>
                         </div>
                         <div className="flex items-center gap-2 flex-wrap justify-end">
                           <Badge variant="outline" className="text-primary border-primary/40">{t.studentDash.editSubmission}</Badge>
                           <Badge variant="secondary">{t.studentDash.awaitingReview}</Badge>
+                        </div>
+                      </div>
+                    </Link>
+                  ))}
+                  {markedSubmissions.map((submission) => (
+                    <Link key={submission.id} href={`/student/results/${submission.id}`}>
+                      <div className="flex items-center justify-between p-4 rounded-md border hover-elevate cursor-pointer">
+                        <div className="flex items-center gap-3">
+                          <CheckCircle className="h-5 w-5 text-primary" />
+                          <div>
+                            <p className="font-medium">{submission.assignmentTitle || t.studentDash.assignmentFallback}</p>
+                            <p className="text-sm text-muted-foreground">
+                              {t.studentDash.handedInOn(new Date(submission.submittedAt).toLocaleDateString())}
+                            </p>
+                            <div className="mt-1">
+                              <HomeworkStatus status="sent" testId={`status-homework-${submission.assignmentId}`} />
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Badge variant="default">{t.studentDash.viewResults}</Badge>
+                          <ArrowRight className="h-4 w-4 text-muted-foreground" />
                         </div>
                       </div>
                     </Link>

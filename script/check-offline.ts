@@ -17,11 +17,12 @@
 //      after it has been marked, and by the wrong child.
 
 import {
-  MAX_ATTEMPTS, STALE_SENDING_MS,
+  MAX_ATTEMPTS, STALE_SENDING_MS, answersToShow, homeworkStatus, waitingFor,
   classifyOutcome, interpretReply, isStaleSending, itemsToSend,
   newClientId, resolveCompletedAt, summarise,
   type OutboxItem,
 } from "../shared/offline";
+import { handInTurnsHeld, waitForHandInTurn } from "../server/hand-in-turns";
 import { onCleanup, runCheck } from "./cleanup";
 import { readFileSync } from "node:fs";
 
@@ -136,6 +137,38 @@ async function main() {
   check(interpretReply({ status: 503, body: { success: false, message: "down" } }).kind === "serverError",
     "a 503 is a server problem, not a refusal, even when it says success:false");
 
+  // An ended login or a WiFi sign-in page is not the school saying no. Counting
+  // them used to strand good work after eight goes, with "remove" the only way out.
+  for (const [reply, what] of [
+    [{ status: 401, body: null }, "an ended login"],
+    [{ status: 200, body: null }, "a WiFi sign-in page"],
+    [{ status: 200, body: {} }, "a reply with no clear yes or no"],
+  ] as const) {
+    check(classifyOutcome(interpretReply(reply), MAX_ATTEMPTS + 50).next === "retry", `${what} never uses up the tries`);
+  }
+  check(classifyOutcome(interpretReply({ status: 500, body: null }), MAX_ATTEMPTS).next === "blocked",
+    "but a server that stays broken still asks the child for help");
+
+  // =======================================================================
+  section("The status on each homework");
+  // =======================================================================
+
+  check(homeworkStatus({ atSchool: false, waitingToSend: false }) === "notDone", "nothing handed in: not done");
+  check(homeworkStatus({ atSchool: false, waitingToSend: true }) === "onPhone", "handed in and waiting: saved on this phone");
+  check(homeworkStatus({ atSchool: true, waitingToSend: false }) === "sent", "the school has it: sent");
+  check(homeworkStatus({ atSchool: true, waitingToSend: true }) === "sent", "the school's word beats the phone's");
+  check(waitingFor([item({ assignmentId: 5, state: "blocked" })], 5) === undefined, "refused work is not called waiting");
+  check(waitingFor([item({ assignmentId: 5, state: "sending" })], 5) !== undefined
+    && waitingFor([item({ assignmentId: 5 })], 6) === undefined, "work being sent is, and only for its own paper");
+
+  const typed = [{ questionId: "a", answerText: "typed" }];
+  const kept = [{ questionId: "a", answerText: "old" }, { questionId: "b", answerText: "kept" }];
+  const shown = answersToShow(["a", "b", "c"], typed, kept);
+  check(shown.map((s) => s.answerText).join("|") === "typed|kept|",
+    "what is typed now beats what was saved, and a new question is blank", JSON.stringify(shown));
+  check(answersToShow(["a"], [{ questionId: "a", answerText: "" }], kept)[0].answerText === "",
+    "an answer the child has rubbed out stays rubbed out");
+
   // =======================================================================
   section("Picking up work left behind by an app that closed");
   // =======================================================================
@@ -209,6 +242,47 @@ async function main() {
 
   const ids = new Set(Array.from({ length: 2000 }, () => newClientId()));
   check(ids.size === 2000, "two thousand device ids, no two the same", `${ids.size} unique`);
+
+  // =======================================================================
+  section("One hand-in at a time, against a slow database");
+  // =======================================================================
+  //
+  // Look, then store, with a pause between — the gap two phones fall into.
+
+  async function slowHandIns(guarded: boolean): Promise<number> {
+    const stored: number[] = [];
+    const pause = () => new Promise((r) => setTimeout(r, 5));
+    await Promise.all([1, 2, 3, 4, 5, 6].map(async (phone) => {
+      const turnOver = guarded ? await waitForHandInTurn(1, 2) : () => {};
+      try {
+        await pause();
+        const alreadyThere = stored.length > 0;
+        await pause();
+        if (!alreadyThere) stored.push(phone);
+      } finally { turnOver(); }
+    }));
+    return stored.length;
+  }
+  const unguarded = await slowHandIns(false);
+  check(unguarded === 6, "without the guard, six phones at once really would store six copies", `${unguarded}`);
+  const guardedCopies = await slowHandIns(true);
+  check(guardedCopies === 1, "with it, one", `${guardedCopies}`);
+
+  const mine = await waitForHandInTurn(1, 2);
+  const elsewhere = await Promise.race([
+    waitForHandInTurn(1, 3).then((done) => { done(); return "went ahead"; }),
+    new Promise<string>((r) => setTimeout(() => r("was held up"), 500)),
+  ]);
+  mine();
+  check(elsewhere === "went ahead", "a different paper never waits", elsewhere);
+  check(handInTurnsHeld() === 0, "and nothing is left behind in memory", `${handInTurnsHeld()}`);
+
+  const routeSource = readFileSync("server/routes.ts", "utf-8");
+  const handInRoute = routeSource.slice(routeSource.indexOf('app.post("/api/submissions"'));
+  const [turnAt, lookAt, storeAt, overAt] = ["await waitForHandInTurn(", "storage.getSubmissions({ assignmentId, studentId })",
+    "storage.createSubmission(", "turnOver();"].map((code) => handInRoute.indexOf(code));
+  check(turnAt > 0 && turnAt < lookAt && lookAt < storeAt && storeAt < overAt,
+    "the hand-in route looks AND stores inside its turn", `${turnAt} ${lookAt} ${storeAt} ${overAt}`);
 
   // =======================================================================
   section("Promises the server cannot be asked about");
@@ -391,6 +465,40 @@ async function main() {
   check(idsBack.size === 1, "and every one names the same submission", `${idsBack.size} different ids`);
   check(await countSubmissions(second.id) === 1,
     "the database holds exactly one, whichever of them won the race");
+
+  // =======================================================================
+  section("Two phones at the same moment — same homework, two DIFFERENT ids");
+  // =======================================================================
+  //
+  // The unique index cannot help here: the ids really are different. SQLite is
+  // too fast for these to overlap, so this shows the route's answers; it is the
+  // slow-database section above that proves the guard itself.
+
+  const twoPhones = (await teacher.post("/api/assignments", {
+    subject: "MATHS", topic: "Adding", form: FORM, title: `Two phones ${stamp}`,
+    instructions: "Answer all four.", dueDate: "2026-12-01", totalMarks: 4,
+    createdById: 1, questions,
+  })).body?.assignment;
+  check(!!twoPhones?.id, "a paper for two phones", "no assignment created, so the checks below are SKIPPED");
+  if (!twoPhones?.id) return;
+  onCleanup(`assignment ${twoPhones.id}`, () => teacher.delete(`/api/assignments/${twoPhones.id}`));
+
+  const xpOf = async () => (await child.get(`/api/students/${pupil.id}/stats`)).body?.stats?.xp?.totalXp;
+  const xpBeforeTwo = await xpOf();
+  const bothPhones = await Promise.all(Array.from({ length: 6 }, () =>
+    child.post("/api/submissions", {
+      assignmentId: twoPhones.id, studentId: pupil.id, answers, clientSubmissionId: newClientId(),
+    })));
+  check(await countSubmissions(twoPhones.id) === 1, "six phones at once: the school stores one copy",
+    `${await countSubmissions(twoPhones.id)} copies`);
+  const storedNow = bothPhones.filter((r) => r.body?.success === true);
+  check(storedNow.length === 1, "one is accepted", `${storedNow.length}`);
+  check(bothPhones.filter((r) => r.body?.success === false && r.body?.code === "alreadyHandedIn").length === 5,
+    "and the others are told it is already handed in");
+  const xpAfterTwo = await xpOf();
+  const earnedOnce = storedNow[0]?.body?.xp?.awarded;
+  check(typeof earnedOnce === "number" && xpAfterTwo - xpBeforeTwo === earnedOnce,
+    "XP is given once", `${xpBeforeTwo} -> ${xpAfterTwo}, one award is ${earnedOnce}`);
 
   // =======================================================================
   section("The ways it should NOT go through");

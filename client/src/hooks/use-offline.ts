@@ -5,7 +5,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { summarise, type OutboxItem, type SyncSummary } from "@shared/offline";
-import { itemsFor, startSyncing, subscribe, syncNow } from "@/lib/outbox";
+import { itemsFor, recentlySent, startSyncing, subscribe, syncNow } from "@/lib/outbox";
+import { papersFor, type SavedPaper } from "@/lib/offline-db";
+import { queryClient } from "@/lib/queryClient";
 
 /**
  * Whether the phone thinks it has a connection.
@@ -34,23 +36,21 @@ export function useOnline(): boolean {
 
 export interface OutboxView {
   items: OutboxItem[];
+  /** False until the phone has been read once. Until then, empty proves nothing. */
+  loaded: boolean;
   summary: SyncSummary;
   /** Try the queue now — used by the "try again" button. */
   retry: () => void;
 }
 
-/**
- * The queue for one child, kept up to date as the sync runs.
- *
- * Pass `andSync` on the page that is always open (the dashboard) so syncing
- * starts once, rather than on every screen the child visits.
- */
-export function useOutbox(studentId: number | undefined, andSync = false): OutboxView {
+/** The queue for one child, kept up to date as the sync runs. */
+export function useOutbox(studentId: number | undefined): OutboxView {
   const [items, setItems] = useState<OutboxItem[]>([]);
+  const [loaded, setLoaded] = useState(false);
 
   const reload = useCallback(() => {
     if (!studentId) return;
-    itemsFor(studentId).then(setItems).catch(() => setItems([]));
+    itemsFor(studentId).then(setItems).catch(() => setItems([])).finally(() => setLoaded(true));
   }, [studentId]);
 
   useEffect(() => {
@@ -58,16 +58,47 @@ export function useOutbox(studentId: number | undefined, andSync = false): Outbo
     return subscribe(reload);
   }, [reload]);
 
-  useEffect(() => {
-    if (!andSync || !studentId) return;
-    let stop: (() => void) | undefined;
-    startSyncing(studentId).then((s) => { stop = s; });
-    return () => stop?.();
-  }, [andSync, studentId]);
-
   const retry = useCallback(() => {
     if (studentId) void syncNow(studentId);
   }, [studentId]);
 
-  return { items, summary: summarise(items), retry };
+  return { items, loaded, summary: summarise(items), retry };
+}
+
+/**
+ * Sends waiting work on its own, whichever page the child is on. Used once, at
+ * the top of the app, so it starts on signing in and stops on signing out.
+ */
+export function useOfflineSync(studentId: number | undefined): void {
+  useEffect(() => {
+    if (!studentId) return;
+    let stop: (() => void) | undefined;
+    let left = false;
+    startSyncing(studentId).then((s) => { if (left) s(); else stop = s; });
+
+    // When something reaches the school, the lists on screen are out of date:
+    // the app keeps every answer for good unless it is told otherwise.
+    let lastSent = recentlySent(studentId)[0]?.clientId;
+    const stopListening = subscribe(() => {
+      const newest = recentlySent(studentId)[0]?.clientId;
+      if (!newest || newest === lastSent) return;
+      lastSent = newest;
+      queryClient.invalidateQueries({ queryKey: ["/api/submissions"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/students", studentId, "stats"] });
+    });
+
+    return () => { left = true; stop?.(); stopListening(); };
+  }, [studentId]);
+}
+
+/** The homework kept on this phone for one child. */
+export function useSavedPapers(studentId: number | undefined): SavedPaper[] {
+  const [papers, setPapers] = useState<SavedPaper[]>([]);
+  useEffect(() => {
+    if (!studentId) return;
+    const reload = () => { papersFor(studentId).then(setPapers).catch(() => setPapers([])); };
+    reload();
+    return subscribe(reload);
+  }, [studentId]);
+  return papers;
 }

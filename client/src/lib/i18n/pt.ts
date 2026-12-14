@@ -1803,11 +1803,17 @@ export const pt: Translation = {
 
   // --- Sem ligação (shared/offline.ts) ---
   offline: {
-    saveForOffline: "Guardar para usar sem internet",
-    saving: "A guardar...",
-    savedForOffline: "Guardado neste dispositivo. Pode responder sem internet.",
-    savedAlready: "Guardado neste dispositivo",
-    cannotSave: "Não foi possível guardar isto no seu dispositivo. Tente novamente quando tiver internet.",
+    savedForOffline: "Este trabalho fica no seu telemóvel e as suas respostas são guardadas enquanto escreve. Pode terminá-lo sem internet.",
+    cannotSave: "Este telemóvel não conseguiu guardar uma cópia. Mantenha a ligação à internet até entregar este trabalho.",
+
+    statusNotDone: "Por fazer",
+    statusOnPhone: "Guardado neste telemóvel",
+    statusSent: "Enviado à escola",
+    answersKept: "Respostas guardadas, ainda por entregar",
+    waitingLocked: "Já entregou este trabalho. Está em segurança neste telemóvel e será enviado à escola quando houver internet.",
+    savedHomeworkOnly: "Não conseguimos contactar a escola neste momento. Estes são os trabalhos de casa guardados neste telemóvel.",
+    noSavedHomework: "Sem internet, e não há trabalhos de casa guardados neste telemóvel. Abra os seus trabalhos uma vez com internet para ficarem aqui.",
+    tryAgain: "Tentar novamente",
 
     handedInOffline: "Guardado no seu telemóvel",
     handedInOfflineDetail:

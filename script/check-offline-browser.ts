@@ -7,7 +7,8 @@
 // happens entirely on a child's phone and cannot be tested by sending requests
 // to anything:
 //
-//   * a paper saved to the device while there is signal
+//   * a paper saved to the device just by opening it while there is signal
+//   * answers kept as they are typed, through a reload and a returning signal
 //   * answered with the network genuinely pulled out
 //   * handed in, and kept — not refused, not lost
 //   * sent on its own when the signal comes back, exactly once.
@@ -177,6 +178,15 @@ async function main() {
 
   const paper = await makePaper(`Browser paper ${stamp}`);
   const second = await makePaper(`Browser paper two ${stamp}`);
+  const third = await makePaper(`Browser paper three ${stamp}`);
+  const fourth = await makePaper(`Browser paper four ${stamp}`);
+  const fifth = await makePaper(`Browser paper five ${stamp}`);
+
+  // A younger brother who shares the phone.
+  const sibling = must((await teacher.post("/api/students", {
+    studentId: `OFFB2-${stamp}`, fullName: `Sibling Child ${stamp}`, gender: "Male", form: FORM,
+  })).body?.student, "a second pupil");
+  onCleanup(`pupil ${sibling.id}`, () => teacher.delete(`/api/students/${sibling.id}`));
 
   // The child's first login sets their password, so this is also what puts one
   // on the account the browser is about to use.
@@ -225,9 +235,10 @@ async function main() {
   await page.waitForTestId("button-submit");
   check((await page.bodyText()).includes(paper.title), "the paper opens");
 
-  check(await page.exists("button-save-offline"), "it can be saved to the device");
-  await saveToDevice(page);
-  check(true, "and the page then says it is saved");
+  await savedByOpening(page);
+  check(true, "opening it is enough: the page says it is saved, with nothing tapped");
+  check(await statusOf(page, "homework-status") === "notDone", "and its status is Not done",
+    await statusOf(page, "homework-status"));
 
   const papers = await savedPapers(page);
   const savedPaper = papers.find((p) => p.key === `${pupil.id}:${paper.id}`);
@@ -272,6 +283,10 @@ async function main() {
   check(typed.join(",") === rightAnswers.join(","), "every answer can be typed with no signal",
     `got ${typed.join(",")}`);
 
+  await waitUntil(async () => (await draftOf(page, pupil.id, paper.id)).join(",") === rightAnswers.join(","), 5000);
+  check((await draftOf(page, pupil.id, paper.id)).join(",") === rightAnswers.join(","),
+    "every answer is already on the phone, with nothing tapped", (await draftOf(page, pupil.id, paper.id)).join(","));
+
   await page.click("button-submit");
   await page.waitFor(`return location.pathname === "/student/dashboard"`, "the hand-in to be accepted");
   check(true, "handing in is accepted rather than refused");
@@ -297,6 +312,21 @@ async function main() {
 
   check(holdsAResult(queued) === null,
     "and no mark is stored beside it", `found ${holdsAResult(queued)}`);
+
+  await page.waitForTestId(`status-homework-${paper.id}`);
+  check(await statusOf(page, `status-homework-${paper.id}`) === "onPhone",
+    "on the home screen its status is Saved on this phone", await statusOf(page, `status-homework-${paper.id}`));
+
+  await page.click(`row-homework-${paper.id}`);
+  await page.waitForTestId("alert-waiting-to-send");
+  const locked = await page.evaluate<boolean>(`
+    return document.querySelector('[data-testid="button-submit"]').matches(":disabled")
+      && document.querySelector('[data-testid="input-number-0"]').matches(":disabled");
+  `);
+  check(locked, "opened again it can be read but not changed or handed in a second time");
+  check((await typedNumbers(page)).join(",") === rightAnswers.join(","), "and shows what was handed in");
+  await page.evaluate(`history.back()`);
+  await page.waitFor(`return location.pathname === "/student/dashboard"`, "the home screen again");
 
   await page.waitForTestId("sync-status");
   check(await page.exists("badge-offline"), "the dashboard says there is no internet");
@@ -346,6 +376,12 @@ async function main() {
 
   check(await page.exists("text-sync-done"), "the child is told it reached their teacher");
 
+  await page.waitForTestId(`status-homework-${paper.id}`);
+  check(await waitUntil(async () => await statusOf(page, `status-homework-${paper.id}`) === "sent", 10000),
+    "its status becomes Sent to school, with no reload", await statusOf(page, `status-homework-${paper.id}`));
+  check(!(await savedPapers(page)).some((p) => p.assignmentId === paper.id),
+    "and the homework is cleared off the phone");
+
   const deviceAfter = { outbox: await outbox(page), papers: await savedPapers(page) };
   check(holdsAResult(deviceAfter) === null,
     "and the device still holds no mark — a saved score would go stale",
@@ -360,7 +396,7 @@ async function main() {
   // the reply gets back. Nothing on the phone knows it arrived.
 
   await page.goto(`${BASE}/student/submit/${second.id}`);
-  await saveToDevice(page);
+  await savedByOpening(page);
 
   await browser.setOffline(true);
   await page.waitFor(`return navigator.onLine === false`, "the signal to go again");
@@ -404,52 +440,188 @@ async function main() {
   const secondAtSchool = await submissionsAtSchool(second.id);
   check(secondAtSchool.length === 1,
     "and the school still has exactly ONE copy of it", `${secondAtSchool.length}`);
+  check(secondAtSchool[0]?.clientSubmissionId === queuedAgain[0]?.clientId, "under the id it was first given");
+
+  // =======================================================================
+  section("Answers survive the app closing, and the signal coming back");
+  // =======================================================================
+
+  await page.goto(`${BASE}/student/submit/${third.id}`);
+  await savedByOpening(page);
+  await page.fill("input-number-0", "4");
+  await page.fill("input-number-1", "6");
+  await waitUntil(async () => (await draftOf(page, pupil.id, third.id))[1] === "6", 5000);
+
+  // The school cannot be reached, though the phone believes it has a signal.
+  let cutOff = await cutFromSchool(page);
+  await page.reload();
+  await page.waitForTestId("input-number-0");
+  await waitUntil(async () => (await typedNumbers(page))[0] === "4", 10000);
+  check((await typedNumbers(page)).join(",") === "4,6,,", "closed and reopened with no way to reach the school: the answers are back",
+    (await typedNumbers(page)).join(","));
+
+  await page.fill("input-number-2", "8");
+  // At once, before the half second is up: the newest typing must survive too.
+  await cutOff();
+  await page.evaluate(`window.dispatchEvent(new Event("offline")); window.dispatchEvent(new Event("online"));`);
+  const reloadedPaper = await waitUntil(async () => !(await page.exists("alert-offline-paper")), 10000);
+  check(reloadedPaper, "the connection returns and the paper loads again from the school");
+  await sleep(800);
+  check((await typedNumbers(page)).join(",") === "4,6,8,", "and nothing the child typed is wiped",
+    (await typedNumbers(page)).join(","));
+
+  // =======================================================================
+  section("The connection drops while handing in, before it reaches the school");
+  // =======================================================================
+
+  await page.fill("input-number-3", "10");
+  let idOnPhone = (await savedPapers(page)).find((p) => p.assignmentId === third.id)?.clientId;
+  cutOff = await cutFromSchool(page, "*/api/submissions");
+  await page.click("button-submit");
+  await page.waitFor(`return location.pathname === "/student/dashboard"`, "the dropped hand-in to be kept");
+  check((await submissionsAtSchool(third.id)).length === 0, "nothing reached the school");
+  const dropped = await outbox(page);
+  check(dropped.length === 1 && dropped[0].assignmentId === third.id, "and the work is kept on the phone", `${dropped.length} items`);
+  check(!!idOnPhone && dropped[0]?.clientId === idOnPhone, "under the id saved with the homework");
+
+  // Somewhere other than the home screen when the connection comes back.
+  await page.evaluate(`
+    history.pushState(null, "", "/student/resources");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  `);
+  await page.waitFor(`return location.pathname === "/student/resources"`, "another page to open");
+  await cutOff();
+  await page.evaluate(`window.dispatchEvent(new Event("online"))`);
+  check(await waitUntil(async () => (await outbox(page)).length === 0, 20000), "it is sent from another page, with no tap");
+  const thirdAtSchool = await submissionsAtSchool(third.id);
+  check(thirdAtSchool.length === 1 && thirdAtSchool[0].clientSubmissionId === idOnPhone,
+    "once, under that same id", `${thirdAtSchool.length} copies`);
+
+  // =======================================================================
+  section("Handed in ONLINE, and the app dies before the reply");
+  // =======================================================================
+  //
+  // Not through the waiting list this time: an ordinary hand-in, with signal.
+
+  await page.goto(`${BASE}/student/submit/${fourth.id}`);
+  await savedByOpening(page);
+  for (let i = 0; i < rightAnswers.length; i++) await page.fill(`input-number-${i}`, rightAnswers[i]);
+  idOnPhone = (await savedPapers(page)).find((p) => p.assignmentId === fourth.id)?.clientId;
+
+  held.length = 0;
+  await page.interceptRequests("*/api/submissions", "Response");
+  await page.click("button-submit");
+  check(await waitUntil(async () => held.length > 0, 20000), "the reply is held in the air");
+  check((await submissionsAtSchool(fourth.id)).length === 1, "the school already has it");
+  const midAir = await outbox(page);
+  check(midAir.length === 1 && midAir[0].state === "sending", "the phone wrote it down before sending", `${midAir.length} items`);
+
+  const dying = page.reload();
+  await page.stopIntercepting();
+  await dying;
+  check(await waitUntil(async () => (await outbox(page)).length === 0, 25000), "the reopened app settles it on its own");
+  const fourthAtSchool = await submissionsAtSchool(fourth.id);
+  check(fourthAtSchool.length === 1 && fourthAtSchool[0].clientSubmissionId === idOnPhone,
+    "and there is still ONE copy, under the same id", `${fourthAtSchool.length} copies`);
+
+  // =======================================================================
+  section("Work that stopped can be tried again");
+  // =======================================================================
+
+  await page.goto(`${BASE}/student/submit/${fifth.id}`);
+  await savedByOpening(page);
+  for (let i = 0; i < rightAnswers.length; i++) await page.fill(`input-number-${i}`, rightAnswers[i]);
+  await waitUntil(async () => (await draftOf(page, pupil.id, fifth.id))[3] === "10", 5000);
+  check((await draftOf(page, pupil.id, fifth.id)).join(",") === rightAnswers.join(","), "a fifth paper is answered, not handed in");
+  const fifthId = (await savedPapers(page)).find((p) => p.assignmentId === fifth.id)?.clientId;
+  // Put straight on the device: eight real failures would take eight minutes.
+  await page.evaluate(`
+    await new Promise((resolve, reject) => {
+      const request = indexedDB.open("onpoint-offline");
+      request.onsuccess = () => {
+        const tx = request.result.transaction("outbox", "readwrite");
+        tx.objectStore("outbox").put({
+          clientId: ${JSON.stringify(fifthId)}, studentId: ${pupil.id}, assignmentId: ${fifth.id},
+          assignmentTitle: "Stuck", answers: ${JSON.stringify(questions.map((q) => ({ questionId: q.id, answerText: String(q.correctNumber) })))},
+          completedAt: new Date().toISOString(), state: "blocked", attempts: 8, message: "The school's system had a problem.",
+        });
+        tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error);
+      };
+    });
+  `);
+  await page.goto(`${BASE}/student/dashboard`);
+  await page.click("button-sync-details");
+  await page.click(`button-try-again-${fifth.id}`);
+  check(await waitUntil(async () => (await outbox(page)).length === 0, 20000), "Try again sends it");
+  check((await submissionsAtSchool(fifth.id)).length === 1, "once");
+
+  // =======================================================================
+  section("A shared phone");
+  // =======================================================================
+
+  // The first child leaves something half finished.
+  const sixth = await makePaper(`Browser paper six ${stamp}`);
+  await page.goto(`${BASE}/student/submit/${sixth.id}`);
+  await savedByOpening(page);
+  await page.fill("input-number-0", "4321");
+  await waitUntil(async () => (await draftOf(page, pupil.id, sixth.id))[0] === "4321", 5000);
+  check((await draftOf(page, pupil.id, sixth.id))[0] === "4321", "the first child's half-finished answer is on the phone");
+
+  await page.goto(`${BASE}/student/dashboard`);
+  await page.waitForTestId(`answers-kept-${sixth.id}`);
+  check(await statusOf(page, `status-homework-${sixth.id}`) === "notDone", "half finished still reads Not done, with a note that the answers are kept");
+
+  await page.click("button-logout");
+  await page.waitFor(`return !localStorage.getItem("onpoint-student")`, "the first child to sign out");
+  await sleep(500); // the three sign-outs are not waited for by the page
+  await page.goto(`${BASE}/student/login`);
+  await page.fill("input-fullname", sibling.fullName);
+  await page.fill("input-password", CHILD_PASSWORD);
+  await page.click("button-login");
+  await page.waitFor(`return location.pathname === "/student/dashboard"`, "the brother's dashboard");
+  await page.waitForTestId(`status-homework-${sixth.id}`);
+  check(!(await page.exists(`answers-kept-${sixth.id}`)), "the brother's home screen says nothing about her answers");
+  await page.click(`row-homework-${sixth.id}`);
+  await savedByOpening(page);
+  check((await typedNumbers(page)).join("") === "", "and the same homework opens blank for him", (await typedNumbers(page)).join(","));
+  check((await draftOf(page, pupil.id, sixth.id))[0] === "4321", "while hers is untouched");
+}
+
+/** Which of the three statuses a badge is showing. */
+function statusOf(page: Page, testId: string): Promise<string> {
+  return page.evaluate<string>(`return document.querySelector('[data-testid="${testId}"]')?.dataset.status ?? "no badge"`);
+}
+
+/** What is in the number boxes on the screen. */
+function typedNumbers(page: Page): Promise<string[]> {
+  return page.evaluate<string[]>(`
+    return Array.from(document.querySelectorAll('[data-testid^="input-number-"]')).map((el) => el.value);
+  `);
+}
+
+/** The answers kept on the phone for one child's paper. */
+async function draftOf(page: Page, studentId: number, assignmentId: number): Promise<string[]> {
+  const saved = (await savedPapers(page)).find((p) => p.key === `${studentId}:${assignmentId}`);
+  return (saved?.draft ?? []).map((a: any) => a.answerText);
 }
 
 /**
- * Tap "Save for offline" and wait until the page says it took.
- *
- * The button is on the screen before the paper it saves has arrived, and it is
- * disabled until then — so waiting for the SUBMIT button first is what makes
- * this reliable: it only exists once the questions are really rendered.
+ * Make requests to the school fail the way a dead connection does, while the
+ * app's own files still load. Hands back the way to undo it.
  */
-async function saveToDevice(page: Page): Promise<void> {
-  await page.waitForTestId("button-submit");
+async function cutFromSchool(page: Page, pattern = "*/api/*"): Promise<() => Promise<void>> {
+  let cut = true;
+  page.onRequestPaused((params) => {
+    if (cut) void page.failRequest(params.requestId);
+  });
+  await page.interceptRequests(pattern, "Request");
+  return async () => { cut = false; await page.stopIntercepting(); };
+}
 
-  for (let attempt = 0; attempt < 3; attempt++) {
-    // Before EVERY tap, not just the first. The button disables itself while a
-    // save is in flight, so a retry that does not wait taps a disabled button
-    // and reports that as the failure instead of whatever went wrong.
-    // If it never becomes ready, say WHY rather than only that it did not.
-    // The button is disabled while a save is in flight, when the page thinks it
-    // is offline, and until the paper itself has arrived — and a bare timeout
-    // cannot tell you which of the three it was. This has been seen to fail
-    // intermittently; when it next does, the reason is in the failure.
-    try {
-      await page.waitFor(
-        `const b = document.querySelector('[data-testid="button-save-offline"]'); return !!b && !b.disabled;`,
-        "the save button to be ready",
-      );
-    } catch (waited) {
-      const why = await page.evaluate<string>(`
-        const b = document.querySelector('[data-testid="button-save-offline"]');
-        return JSON.stringify({
-          button: b ? { disabled: b.disabled, says: b.textContent.trim() } : "not on the page",
-          navigatorOnLine: navigator.onLine,
-          paperOnScreen: !!document.querySelector('[data-testid="button-submit"]'),
-          loadError: !!document.querySelector('[data-testid="assignment-load-error"]'),
-        });
-      `).catch(() => "(the page could not be asked)");
-      throw new Error(`${(waited as Error).message}
-  The page at that moment: ${why}`);
-    }
-    await page.click("button-save-offline");
-    try {
-      await page.waitForTestId("text-saved-offline", 5000);
-      return;
-    } catch { /* the paper may have re-rendered under the tap; try again */ }
-  }
-  throw new Error(`Saving the paper to the device never took. The page says: ${(await page.bodyText()).slice(0, 300)}`);
+/** Opening a paper is what saves it. Wait until the page says it has. */
+async function savedByOpening(page: Page): Promise<void> {
+  await page.waitForTestId("button-submit");
+  await page.waitForTestId("text-saved-offline");
 }
 
 /**

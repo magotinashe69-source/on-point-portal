@@ -152,31 +152,10 @@ function outbox(page: Page): Promise<any[]> {
   `);
 }
 
-/**
- * Tap "Save for offline" and wait until the page says it took.
- *
- * The button is on the screen before the paper it saves has arrived, and it is
- * disabled until then — so waiting for the SUBMIT button first is what makes
- * this reliable: it only exists once the questions are really rendered.
- */
-async function saveToDevice(page: Page): Promise<void> {
+/** Opening a paper is what saves it. Wait until the page says it has. */
+async function savedByOpening(page: Page): Promise<void> {
   await page.waitForTestId("button-submit");
-
-  for (let attempt = 0; attempt < 3; attempt++) {
-    // Before EVERY tap, not just the first. The button disables itself while a
-    // save is in flight, so a retry that does not wait taps a disabled button
-    // and reports that as the failure instead of whatever went wrong.
-    await page.waitFor(
-      `const b = document.querySelector('[data-testid="button-save-offline"]'); return !!b && !b.disabled;`,
-      "the save button to be ready",
-    );
-    await page.click("button-save-offline");
-    try {
-      await page.waitForTestId("text-saved-offline", 5000);
-      return;
-    } catch { /* the paper may have re-rendered under the tap; try again */ }
-  }
-  throw new Error(`Saving the paper to the device never took. The page says: ${(await page.bodyText()).slice(0, 300)}`);
+  await page.waitForTestId("text-saved-offline");
 }
 
 async function waitUntil(condition: () => Promise<boolean>, timeoutMs: number): Promise<boolean> {
@@ -258,7 +237,7 @@ async function main() {
   check(tookCharge, "the service worker installs and takes charge of the page");
 
   await page.goto(`${BASE}/student/submit/${paper.id}`);
-  await saveToDevice(page);
+  await savedByOpening(page);
   check(true, "and saves a paper to the device while there is still signal");
 
   // One ordinary load with the worker now in charge, which is what puts the
@@ -314,7 +293,10 @@ async function main() {
   section("Answering the saved paper with nothing but the phone");
   // =======================================================================
 
-  await page.goto(`${BASE}/student/submit/${paper.id}`);
+  // Found from the home screen, not by knowing its address: no child types one.
+  await page.waitForTestId(`row-homework-${paper.id}`);
+  check(await page.exists("text-saved-homework-only"), "the home screen lists the homework saved on this phone");
+  await page.click(`row-homework-${paper.id}`);
   await page.waitForTestId("alert-offline-paper");
   const shown = await page.evaluate<number>(
     `return document.querySelectorAll('[data-testid^="input-number-"]').length`,
@@ -324,12 +306,25 @@ async function main() {
   for (let i = 0; i < rightAnswers.length; i++) {
     await page.fill(`input-number-${i}`, rightAnswers[i]);
   }
+
+  // Closed before handing in — and straight away, with the last answer typed
+  // less than half a second ago — then opened again with still no internet.
+  await page.reload();
+  await page.waitForTestId("input-number-0");
+  const cameBack = await waitUntil(async () => (await page.evaluate<string>(`
+    return Array.from(document.querySelectorAll('[data-testid^="input-number-"]')).map((el) => el.value).join(",");
+  `)) === rightAnswers.join(","), 10000);
+  check(cameBack, "closed and reopened with no internet, every answer is still there");
+
   await page.click("button-submit");
   await page.waitFor(`return location.pathname === "/student/dashboard"`, "the hand-in to be kept");
 
   const waiting = await outbox(page);
   check(waiting.length === 1, "handing it in is accepted and kept on the device", `${waiting.length} items`);
   check((await submissionsAtSchool()).length === 0, "with nothing yet at the school");
+  await page.waitForTestId(`status-homework-${paper.id}`);
+  check(await page.evaluate<string>(`return document.querySelector('[data-testid="status-homework-${paper.id}"]').dataset.status`) === "onPhone",
+    "and the home screen says Saved on this phone");
 
   // =======================================================================
   section("The signal comes back");
@@ -353,6 +348,9 @@ async function main() {
 
   const arrived = await submissionsAtSchool();
   check(arrived.length === 1, "and the school has exactly one copy of it", `${arrived.length}`);
+  check(await waitUntil(async () => (await page.evaluate<string>(
+    `return document.querySelector('[data-testid="status-homework-${paper.id}"]')?.dataset.status ?? ""`)) === "sent", 10000),
+    "which the home screen now calls Sent to school");
 
   // =======================================================================
   section("What must never have been saved");
