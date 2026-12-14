@@ -1248,15 +1248,72 @@ export async function registerRoutes(
     }
   });
 
-  // The same report for a teacher, for any pupil on the register.
+  /**
+   * The pupil whose weekly report a teacher may read, or null after answering.
+   *
+   * An administrator may read any pupil's — sending these reports out is part
+   * of their job. A regular teacher may read only a pupil in one of their own
+   * classes (`assigned_classes`, ticked on the Staff screen). Any other pupil
+   * is answered 404, exactly like one that does not exist, so the address
+   * cannot be used to find out who is in another class.
+   *
+   * Call it AFTER requireTeacher(), which each route names itself — the
+   * security check reads every route for its guard.
+   */
+  async function reportPupilForTeacher(req: Request, res: Response): Promise<Student | null> {
+    const teacher = await signedInTeacher(req);
+    if (!teacher) {
+      // Only if the account was rejected between the two reads.
+      res.status(401).json({ success: false, ...say("notLoggedInTeacher"), redirect: "/teacher/login" });
+      return null;
+    }
+
+    const student = await storage.getStudent(Number(req.params.id));
+    const isAdmin = staffRoleOf(teacher) === "teacher_admin";
+    if (!student || (!isAdmin && !teacherClasses(teacher).includes(student.form))) {
+      res.status(404).json({ success: false, ...say("studentNotFound") });
+      return null;
+    }
+    return student;
+  }
+
+  // The pupils whose weekly reports this teacher may open, for the teacher's
+  // Weekly reports page: their own classes, and the pupils in them. An
+  // administrator gets every class. Read from the teacher's row on every
+  // request, so a class ticked or unticked on the Staff screen counts at once.
+  app.get("/api/weekly-reports/pupils", async (req, res) => {
+    try {
+      if (!(await requireTeacher(req, res))) return;
+      const teacher = await signedInTeacher(req);
+      if (!teacher) {
+        return res.status(401).json({ success: false, ...say("notLoggedInTeacher"), redirect: "/teacher/login" });
+      }
+      const classes = staffRoleOf(teacher) === "teacher_admin"
+        ? [...formEnum.options]
+        : teacherClasses(teacher);
+
+      // Only what the list needs: id, name and class. Never a card code or a
+      // password, whoever is asking.
+      // Pupils who have left (active = false) are not listed.
+      const pupils = (await storage.getAllStudents())
+        .filter((p) => p.active && classes.includes(p.form))
+        .map((p) => ({ id: p.id, fullName: p.fullName, form: p.form }))
+        .sort((a, b) => a.fullName.localeCompare(b.fullName));
+
+      res.json({ success: true, classes, pupils });
+    } catch (error) {
+      console.error("Weekly report pupils error:", error);
+      res.status(500).json({ success: false, ...say("serverError") });
+    }
+  });
+
+  // The same report for a teacher: an administrator for any pupil, a teacher
+  // for pupils in their own classes.
   app.get("/api/students/:id/weekly-report", async (req, res) => {
     try {
       if (!(await requireTeacher(req, res))) return;
-
-      const student = await storage.getStudent(parseInt(req.params.id));
-      if (!student) {
-        return res.status(404).json({ success: false, ...say("studentNotFound") });
-      }
+      const student = await reportPupilForTeacher(req, res);
+      if (!student) return;
 
       const report = await buildWeeklyReport(student, weekOffsetFromQuery(req));
       res.json({ success: true, report });
@@ -1267,15 +1324,13 @@ export async function registerRoutes(
   });
 
   // The WhatsApp-ready text. Teacher-only: it is the school that sends these
-  // out, and it carries the same figures the parent sees in their portal.
+  // out, and it carries the same figures the parent sees in their portal. The
+  // same class rule as the report itself.
   app.get("/api/students/:id/weekly-report/whatsapp", async (req, res) => {
     try {
       if (!(await requireTeacher(req, res))) return;
-
-      const student = await storage.getStudent(parseInt(req.params.id));
-      if (!student) {
-        return res.status(404).json({ success: false, ...say("studentNotFound") });
-      }
+      const student = await reportPupilForTeacher(req, res);
+      if (!student) return;
 
       const report = await buildWeeklyReport(student, weekOffsetFromQuery(req));
       // The report is sent back alongside the message so the teacher's screen

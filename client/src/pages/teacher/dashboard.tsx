@@ -30,6 +30,7 @@ import {
   Bell,
   Video,
   MonitorPlay,
+  FileBarChart,
   Archive,
   ArchiveRestore,
   FileClock,
@@ -575,6 +576,20 @@ export default function TeacherDashboard() {
                 <div>
                   <h3 className="font-semibold">{t.teacherDash.onlineLessons}</h3>
                   <p className="text-sm text-muted-foreground">{t.teacherDash.onlineLessonsNote}</p>
+                </div>
+              </CardContent>
+            </Card>
+          </Link>
+
+          <Link href="/teacher/weekly-reports" data-testid="link-weekly-reports">
+            <Card className="hover-elevate cursor-pointer h-full">
+              <CardContent className="flex items-center gap-4 py-6">
+                <div className="p-3 rounded-md bg-primary/10">
+                  <FileBarChart className="h-6 w-6 text-primary" />
+                </div>
+                <div>
+                  <h3 className="font-semibold">{t.teacherDash.weeklyReports}</h3>
+                  <p className="text-sm text-muted-foreground">{t.teacherDash.weeklyReportsNote}</p>
                 </div>
               </CardContent>
             </Card>

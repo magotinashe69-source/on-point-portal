@@ -58,7 +58,9 @@ Two kinds of staff account, and every rule here is enforced on the **server**:
   only once the password has been checked, so the form cannot be used to find out
   who has asked to join — and creates no session.
 - **Classes** — `assigned_classes` on the teacher's own row, set on the Staff
-  screen. Organisational for now: nothing is restricted by class yet.
+  screen. Two things are locked by it so far: online lessons (administrators
+  included) and a teacher's view of the weekly report (administrators see every
+  pupil). Everything else is not restricted by class yet.
 - **A card code is a credential.** `GET /api/students` and `/api/students/:id`
   leave `qrCode` out for a teacher who is not an administrator
   (`cardsForAdminsOnly`). Names and classes are still sent, because assignments,
@@ -271,6 +273,73 @@ Two smaller rules worth keeping:
 - "Needs attention" is only filled in when **two or more** subjects were marked.
   With one subject there is no weakest to name, and telling a parent their
   child's only subject is both their best and their worst would be nonsense.
+
+### Up or down, and one thing to practise
+
+Two more lines on the report, both worked out from marks already stored — no
+AI, no new table.
+
+- **Compared with the week before.** `previousWeekAveragePercent` is the same
+  marks-over-marks average for the week before the one shown (`markedTotals()`
+  in `server/weekly-report.ts` is used for both, so the two can be compared).
+  `trendFrom()` in `shared/weekly-report.ts` turns the pair into `up`, `down`
+  or `same`. A change under **`TREND_SAME_WITHIN` (3) points** is "about the
+  same", so a 71% → 70% week does not tell a parent it went down. If either week
+  had nothing marked, `trend` is **null** and the words say there is nothing to
+  compare yet, never "up from nothing". The words say "the week before", not
+  "last week", because on the Last week view the comparison is a week earlier.
+- **Something to practise.** `practiceFor()` picks one of a fixed set of
+  sentences: the weakest subject's own (one per subject in `REPORT_TEXT.practice`,
+  both languages), a general "keep it up" line when work was marked but there is
+  no weakest (one subject), or "hand the homework in" when nothing was marked.
+  A subject with no sentence of its own gets a general one with its name in it.
+  Only the kind and the subject code are decided by the figures; the screen
+  picks the words, so a family reads it in their language.
+
+Both lines are in the WhatsApp message too, so the message and the screen
+never tell a family different things.
+
+### Who can read a weekly report
+
+- **A parent** — only their own child, from `/api/parent/weekly-report`, which
+  takes no pupil id (unchanged).
+- **A teacher** — `/api/students/:id/weekly-report` and its `/whatsapp`
+  message. A regular teacher only for a pupil in their `assigned_classes`;
+  any other pupil is **404, exactly like one that does not exist**
+  (`reportPupilForTeacher()` in `server/routes.ts`). Each route still names
+  `requireTeacher` itself — `check:security` reads every route for its guard.
+- **An administrator** — every pupil, whatever is ticked, because sending the
+  WhatsApp reports from Manage Students is their job.
+
+The teacher's page is `/teacher/weekly-reports`: pick a class, tap a pupil,
+switch between this week and last. Its list comes from
+`GET /api/weekly-reports/pupils` (id, name and class only), read from the
+teacher's row on every request rather than from the copy the browser
+remembers, so a class ticked or unticked on the Staff screen counts at once.
+Both screens draw the report with ONE component,
+`client/src/components/WeeklyReportCard.tsx`, so a teacher sees exactly the
+card the family sees.
+
+### Proving it — `npm run check:weekly-report`
+
+`script/check-weekly-report.ts`. Without a server: the trend on its edges
+(2 points is the same, exactly 3 is up, either week empty is no comparison),
+the three practice cases and an unknown subject, a sentence for all twelve
+subjects in both languages and none pasted from English, and both new lines in
+the WhatsApp message. With `npm run dev` running, made up and built straight in
+the database because last week's work cannot be handed in over HTTP: pupils
+Tariro (Stage 5) and Nyasha (Stage 6), teachers Chipo (Stage 5), Farai
+(Stage 6), Gamma (no classes) and administrator Rudo (no classes), and a parent
+for each pupil. Tariro had Maths 6/10 the week before and Maths 9/10 plus
+English 5/10 this week, with a third piece not handed in — so 70%, up from
+60%, English weakest, its practice line, and 2 handed in of the 3 made. Nyasha
+has one subject and nothing before it: no weakest, no comparison, and on the
+Last week view "hand the homework in". **Tariro's parent never sees Nyasha** —
+not with `?studentId=`, not through the teacher addresses, and Nyasha's name is
+in nothing they are sent. Chipo reads Tariro and gets 404 for Nyasha (the same
+answer as for a pupil who does not exist), Farai the opposite, Gamma nobody,
+Rudo both, and the parent's and the teacher's reports are compared with each
+other figure for figure. Pupils and signed-out callers get nothing. 87 checks.
 
 ### What a parent sees
 

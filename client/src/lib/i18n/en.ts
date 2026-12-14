@@ -273,6 +273,17 @@ export const en = {
   },
 
   /** Online lessons: live Zoom or Google Meet lessons a teacher puts on the timetable. */
+  // The teacher's Weekly reports page (pages/teacher/weekly-reports.tsx).
+  weeklyReports: {
+    title: "Weekly Reports",
+    subtitle: "Pick a class, then a pupil, to read their weekly report.",
+    sameAsParent: "This is exactly what the pupil's parent sees.",
+    pickClass: "Choose a class above.",
+    noClasses: "You have no classes yet. An administrator ticks your classes on the Staff screen.",
+    noPupils: "There are no pupils in this class.",
+    backToClass: "Back to the class",
+  },
+
   onlineLessons: {
     title: "Online Lessons",
     subtitle: "Put a live Zoom or Google Meet lesson on the timetable for one of your classes.",
@@ -1095,6 +1106,8 @@ export const en = {
     lessonsNote: "Upload or record lessons for students",
     onlineLessons: "Online Lessons",
     onlineLessonsNote: "Live Zoom and Google Meet lessons for your classes",
+    weeklyReports: "Weekly Reports",
+    weeklyReportsNote: "Each pupil's week, as their parent sees it",
     students: "Manage Students",
     studentsNote: "Add, edit, or remove students",
     staff: "Staff",

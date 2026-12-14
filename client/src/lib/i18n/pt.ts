@@ -230,6 +230,17 @@ export const pt: Translation = {
     unplayableLink: "As ligações do Vimeo e do Dailymotion não podem ser reproduzidas aqui — carregue o ficheiro, use uma ligação do YouTube, ou ligue diretamente ao .mp4 ou .mp3",
   },
 
+  // A página Relatórios semanais do professor.
+  weeklyReports: {
+    title: "Relatórios Semanais",
+    subtitle: "Escolha uma turma e depois um aluno para ler o relatório semanal.",
+    sameAsParent: "É exatamente o que o encarregado de educação do aluno vê.",
+    pickClass: "Escolha uma turma acima.",
+    noClasses: "Ainda não tem turmas. Um administrador assinala as suas turmas no ecrã Pessoal.",
+    noPupils: "Não há alunos nesta turma.",
+    backToClass: "Voltar à turma",
+  },
+
   onlineLessons: {
     title: "Aulas Online",
     subtitle: "Marque uma aula ao vivo no Zoom ou no Google Meet para uma das suas turmas.",
@@ -1019,6 +1030,8 @@ export const pt: Translation = {
     lessonsNote: "Carregue ou grave aulas para os alunos",
     onlineLessons: "Aulas Online",
     onlineLessonsNote: "Aulas ao vivo no Zoom e no Google Meet para as suas turmas",
+    weeklyReports: "Relatórios Semanais",
+    weeklyReportsNote: "A semana de cada aluno, tal como o encarregado a vê",
     students: "Gerir alunos",
     studentsNote: "Adicionar, alterar ou remover alunos",
     staff: "Pessoal",
@@ -1342,6 +1355,8 @@ export const pt: Translation = {
 
     thisWeek: "Esta semana",
     daysActive: "Dias com trabalhos de casa feitos",
+    daysActiveNote:
+      '"Dias com trabalhos de casa feitos" conta os dias em que o seu educando entregou trabalho. Não é um registo de presenças na escola.',
     homework: "Trabalhos de casa entregues",
     of: "de",
     average: "Média",
@@ -1352,6 +1367,32 @@ export const pt: Translation = {
 
     strongest: "Disciplina mais forte",
     needsAttention: "Precisa de atenção",
+
+    trendTitle: "Comparado com a semana anterior",
+    trendUp: (before: number) => `Subiu de ${before}% na semana anterior`,
+    trendDown: (before: number) => `Desceu de ${before}% na semana anterior`,
+    trendSame: (before: number) => `Mais ou menos igual à semana anterior (${before}%)`,
+    trendNone: "Ainda não há nada para comparar — uma das duas semanas não tem trabalho corrigido.",
+
+    practiceTitle: "Algo para praticar",
+    practice: {
+      MATHS: "Passem 10 minutos por dia juntos com a tabuada ou contas simples.",
+      ENGLISH: "Leiam juntos 10 minutos por dia e pergunte do que tratava a história.",
+      SCIENCE: "Peça ao seu educando que explique uma coisa que aprendeu em Ciências esta semana.",
+      PHYSICS: "Peça ao seu educando que reveja uma fórmula de Física e o que significa cada letra.",
+      CHEMISTRY: "Peça ao seu educando que reveja as palavras de Química da semana e o que significam.",
+      BIOLOGY: "Peça ao seu educando que desenhe e legende um esquema da Biologia desta semana.",
+      ECONOMICS: "Peça ao seu educando que explique uma ideia de Economia com um exemplo de casa.",
+      BUSINESS_STUDIES: "Peça ao seu educando que explique uma ideia de Estudos Empresariais com o exemplo de uma loja do bairro.",
+      GEOGRAPHY: "Vejam um mapa juntos e pergunte ao seu educando sobre o tema de Geografia desta semana.",
+      COMPUTER_SCIENCE: "Peça ao seu educando que explique, passo a passo, uma coisa que aprendeu em Informática.",
+      HISTORY: "Peça ao seu educando que lhe conte, por ordem, a história do tema de História desta semana.",
+      ACCOUNTING: "Peça ao seu educando que refaça um exercício de Contabilidade desta semana.",
+    },
+    practiceAnySubject: (subject: string) =>
+      `Peça ao seu educando que reveja consigo, durante 10 minutos, o trabalho de ${subject} desta semana.`,
+    practiceKeepGoing: "Mantenham o bom hábito: um pouco de trabalho de casa todos os dias, à mesma hora.",
+    practiceHandIn: "Ajude o seu educando a entregar os trabalhos de casa desta semana, para que o professor os possa corrigir.",
 
     messageForParents: "Mensagem para os encarregados de educação",
     closingAllDone:

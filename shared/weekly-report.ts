@@ -36,10 +36,108 @@ export type WeeklyReport = {
   // which is different from an average of zero.
   averagePercent: number | null;
 
+  // The same average for the week BEFORE this one, and which way it moved.
+  // Null when that week had nothing marked. `trend` is null when either week
+  // had nothing marked, because there is nothing honest to compare.
+  previousWeekAveragePercent: number | null;
+  trend: Trend | null;
+
   strongest: SubjectScore | null;
   needsAttention: SubjectScore | null;
 
   streak: { current: number; longest: number };
+};
+
+/** Which way the average moved since the week before. */
+export type Trend = "up" | "down" | "same";
+
+// --- Up or down since the week before -------------------------------------
+
+/**
+ * A change smaller than this many points reads as "about the same". A child
+ * going from 71% to 70% has not had a worse week in any way a parent should
+ * worry about, and the word "down" would make them worry.
+ */
+export const TREND_SAME_WITHIN = 3;
+
+/**
+ * Which way the average moved. Null when either week had nothing marked:
+ * "up from nothing" would be a rise that never happened.
+ */
+export function trendFrom(thisWeek: number | null, weekBefore: number | null): Trend | null {
+  if (thisWeek === null || weekBefore === null) return null;
+  const change = thisWeek - weekBefore;
+  if (Math.abs(change) < TREND_SAME_WITHIN) return "same";
+  return change > 0 ? "up" : "down";
+}
+
+// --- Something to practise ------------------------------------------------
+
+/**
+ * Which ready-made practice line the report shows. No AI: one of a short,
+ * fixed set of sentences, picked from the figures.
+ *
+ * - "subject"   — a weakest subject was named, so its own sentence.
+ * - "keepGoing" — work was marked but there is no weakest to name (only one
+ *                 subject), so a general encouragement.
+ * - "handIn"    — nothing was marked, so the only useful advice is to hand
+ *                 the homework in.
+ *
+ * Only the KIND and the subject code travel; the screen and the message pick
+ * the words, so a parent reads it in their own language.
+ */
+export type Practice =
+  | { kind: "subject"; subject: string }
+  | { kind: "keepGoing" }
+  | { kind: "handIn" };
+
+export function practiceFor(report: Pick<WeeklyReport, "averagePercent" | "needsAttention">): Practice {
+  if (report.needsAttention) return { kind: "subject", subject: report.needsAttention.subject };
+  if (report.averagePercent !== null) return { kind: "keepGoing" };
+  return { kind: "handIn" };
+}
+
+/** The words for a trend, e.g. "Up from 60% the week before". */
+export function trendText(
+  report: Pick<WeeklyReport, "trend" | "previousWeekAveragePercent">,
+  text: TrendWords = REPORT_TEXT,
+): string {
+  const before = report.previousWeekAveragePercent;
+  if (report.trend === null || before === null) return text.trendNone;
+  if (report.trend === "up") return text.trendUp(before);
+  if (report.trend === "down") return text.trendDown(before);
+  return text.trendSame(before);
+}
+
+/**
+ * The words for the practice line, in whichever language `text` is.
+ * `nameOf` turns a subject code into a name, for a subject with no sentence of
+ * its own; the screen passes its translated subject names.
+ */
+export function practiceText(
+  practice: Practice,
+  text: PracticeWords = REPORT_TEXT,
+  nameOf: (subject: string) => string = subjectLabel,
+): string {
+  if (practice.kind === "handIn") return text.practiceHandIn;
+  if (practice.kind === "keepGoing") return text.practiceKeepGoing;
+  const own = text.practice[practice.subject];
+  return own ?? text.practiceAnySubject(nameOf(practice.subject));
+}
+
+// The parts of the wording the two functions above need. Typed loosely
+// (string, not the exact English) so the Portuguese dictionary fits too.
+type TrendWords = {
+  trendNone: string;
+  trendUp: (before: number) => string;
+  trendDown: (before: number) => string;
+  trendSame: (before: number) => string;
+};
+type PracticeWords = {
+  practiceHandIn: string;
+  practiceKeepGoing: string;
+  practice: Record<string, string>;
+  practiceAnySubject: (subject: string) => string;
 };
 
 // --- Week maths -----------------------------------------------------------
@@ -169,6 +267,16 @@ export function buildWhatsAppReport(report: WeeklyReport): string {
     lines.push("");
   }
 
+  // The same two lines the parent sees in their portal, so the message and the
+  // screen never tell a family different things.
+  lines.push(`*${t.trendTitle}*`);
+  lines.push(trendText(report));
+  lines.push("");
+
+  lines.push(`*${t.practiceTitle}*`);
+  lines.push(practiceText(practiceFor(report)));
+  lines.push("");
+
   lines.push(`*${t.messageForParents}*`);
   lines.push(closingMessage(report));
   lines.push("");
@@ -213,6 +321,8 @@ export const REPORT_TEXT = {
   // Deliberately not "days attended": the portal has no attendance register,
   // and this counts days the child worked on homework.
   daysActive: "Days active on homework",
+  daysActiveNote:
+    '"Days active on homework" counts the days your child handed work in. It is not a record of school attendance.',
   homework: "Homework completed",
   of: "of",
   average: "Average",
@@ -223,6 +333,38 @@ export const REPORT_TEXT = {
 
   strongest: "Strongest subject",
   needsAttention: "Needs attention",
+
+  // Up or down since the week before. "The week before" rather than "last
+  // week", because on the "Last week" view the comparison is a week earlier.
+  trendTitle: "Compared with the week before",
+  trendUp: (before: number) => `Up from ${before}% the week before`,
+  trendDown: (before: number) => `Down from ${before}% the week before`,
+  trendSame: (before: number) => `About the same as the week before (${before}%)`,
+  trendNone: "Nothing to compare yet — one of the two weeks has no marked work.",
+
+  // One ready-made practice line. A sentence per subject, keyed by the code
+  // the database stores. Short, practical, and something a parent can do at
+  // home without being a teacher.
+  practiceTitle: "Something to practise",
+  practice: {
+    MATHS: "Spend 10 minutes a day on times tables or simple sums together.",
+    ENGLISH: "Read together for 10 minutes a day and ask what the story was about.",
+    SCIENCE: "Ask your child to explain one thing they learnt in Science this week.",
+    PHYSICS: "Ask your child to go over one Physics formula and what each letter means.",
+    CHEMISTRY: "Ask your child to go over the week's Chemistry words and what they mean.",
+    BIOLOGY: "Ask your child to draw and label one diagram from this week's Biology.",
+    ECONOMICS: "Ask your child to explain one Economics idea using an example from home.",
+    BUSINESS_STUDIES: "Ask your child to explain one Business Studies idea using a local shop as an example.",
+    GEOGRAPHY: "Look at a map together and ask your child about this week's Geography topic.",
+    COMPUTER_SCIENCE: "Ask your child to explain, step by step, one thing they learnt in Computer Science.",
+    HISTORY: "Ask your child to tell you the story of this week's History topic in order.",
+    ACCOUNTING: "Ask your child to go over one Accounting exercise from this week again.",
+  } as Record<string, string>,
+  // A subject added later, before anyone has written its own sentence.
+  practiceAnySubject: (subject: string) =>
+    `Ask your child to go over this week's ${subject} work with you for 10 minutes.`,
+  practiceKeepGoing: "Keep up the good habit: a little homework every day, at the same time.",
+  practiceHandIn: "Help your child hand in this week's homework, so the teacher can mark it.",
 
   messageForParents: "Message for parents",
   closingAllDone:

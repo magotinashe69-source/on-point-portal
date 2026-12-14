@@ -15,6 +15,7 @@
     "check:mastery": "tsx script/check-mastery.ts",
     "check:certs": "tsx script/check-certificates.ts",
     "check:reports": "tsx script/check-report-cards.ts",
+    "check:weekly-report": "tsx script/check-weekly-report.ts",
     "check:offline": "tsx script/check-offline.ts",
     "check:security": "tsx script/check-security.ts",
     "check:staff": "tsx script/check-staff.ts",

@@ -13,10 +13,11 @@ import { streakToday, peekStreak } from "./streaks";
 import {
   weekWindow,
   isWithin,
+  trendFrom,
   type WeeklyReport,
   type SubjectScore,
 } from "@shared/weekly-report";
-import type { Assignment, Student } from "@shared/schema";
+import type { Assignment, Student, Submission } from "@shared/schema";
 
 /**
  * The day a moment falls on in CAT (Mozambique time, UTC+2), as YYYY-MM-DD.
@@ -54,7 +55,9 @@ export async function buildWeeklyReport(
   student: Student,
   weekOffset = 0,
 ): Promise<WeeklyReport> {
-  const week = weekWindow(streakToday(), weekOffset);
+  // Read the day once, so the two weeks below cannot straddle midnight.
+  const today = streakToday();
+  const week = weekWindow(today, weekOffset);
 
   // Everything this child has ever handed in, then narrowed to the week. There
   // is no "submissions between two dates" query, and a single pupil's history
@@ -83,35 +86,21 @@ export async function buildWeeklyReport(
   const completed = dueThisWeek.filter(a => submittedAssignmentIds.has(a.id)).length;
 
   // --- Marks: the overall average, and the per-subject picture ---
-  const marks = await storage.getMarksBySubmissionIds(weekSubmissions.map(s => s.id));
   const assignmentById = new Map<number, Assignment>();
   for (const a of assignments) assignmentById.set(a.id, a);
 
-  let scored = 0;
-  let available = 0;
-  // subject -> running totals
-  const bySubject = new Map<string, { scored: number; available: number; marked: number }>();
+  const thisWeek = await markedTotals(weekSubmissions, assignmentById);
+  const { scored, available, bySubject } = thisWeek;
 
-  for (const submission of weekSubmissions) {
-    const mark = marks.get(submission.id);
-    if (!mark) continue; // handed in but not marked yet — no score to report
-
-    // The assignment may be archived (and so missing from the list above), in
-    // which case fetch it: the mark is still real and should still count.
-    const assignment =
-      assignmentById.get(submission.assignmentId) ||
-      (await storage.getAssignment(submission.assignmentId));
-    if (!assignment || assignment.totalMarks <= 0) continue;
-
-    scored += mark.totalScore;
-    available += assignment.totalMarks;
-
-    const row = bySubject.get(assignment.subject) || { scored: 0, available: 0, marked: 0 };
-    row.scored += mark.totalScore;
-    row.available += assignment.totalMarks;
-    row.marked += 1;
-    bySubject.set(assignment.subject, row);
-  }
+  // --- The week before, for "up or down" ---
+  // Worked out exactly the same way, so the two figures can be compared.
+  const weekBefore = weekWindow(today, weekOffset + 1);
+  const weekBeforeSubmissions = allSubmissions.filter(s =>
+    isWithin(catDay(s.submittedAt), weekBefore.start, weekBefore.end),
+  );
+  const before = await markedTotals(weekBeforeSubmissions, assignmentById);
+  const previousWeekAveragePercent = percentage(before.scored, before.available);
+  const averagePercent = percentage(scored, available);
 
   const subjectScores: SubjectScore[] = [];
   // Array.from keeps this working under the project's TypeScript target,
@@ -140,9 +129,53 @@ export async function buildWeeklyReport(
     week,
     daysActive: activeDays.size,
     homework: { due: dueThisWeek.length, completed },
-    averagePercent: percentage(scored, available),
+    averagePercent,
+    previousWeekAveragePercent,
+    trend: trendFrom(averagePercent, previousWeekAveragePercent),
     strongest,
     needsAttention,
     streak: { current: streak.current, longest: streak.longest },
   };
+}
+
+/**
+ * Marks scored and marks available over some handed-in work, in total and per
+ * subject. Work handed in but not marked yet is left out — it has no score.
+ *
+ * `assignmentById` is the child's current assignments; one that has since been
+ * archived is fetched on its own, because its mark is still real.
+ */
+async function markedTotals(
+  submissions: Submission[],
+  assignmentById: Map<number, Assignment>,
+): Promise<{
+  scored: number;
+  available: number;
+  bySubject: Map<string, { scored: number; available: number; marked: number }>;
+}> {
+  const marks = await storage.getMarksBySubmissionIds(submissions.map(s => s.id));
+  let scored = 0;
+  let available = 0;
+  const bySubject = new Map<string, { scored: number; available: number; marked: number }>();
+
+  for (const submission of submissions) {
+    const mark = marks.get(submission.id);
+    if (!mark) continue; // handed in but not marked yet — no score to report
+
+    const assignment =
+      assignmentById.get(submission.assignmentId) ||
+      (await storage.getAssignment(submission.assignmentId));
+    if (!assignment || assignment.totalMarks <= 0) continue;
+
+    scored += mark.totalScore;
+    available += assignment.totalMarks;
+
+    const row = bySubject.get(assignment.subject) || { scored: 0, available: 0, marked: 0 };
+    row.scored += mark.totalScore;
+    row.available += assignment.totalMarks;
+    row.marked += 1;
+    bySubject.set(assignment.subject, row);
+  }
+
+  return { scored, available, bySubject };
 }
