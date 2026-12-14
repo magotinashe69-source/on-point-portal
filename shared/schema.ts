@@ -432,6 +432,9 @@ export const onlineLessons = pgTable("online_lessons", {
   lessonDate: text("lesson_date").notNull(), // YYYY-MM-DD
   startTime: text("start_time").notNull(),   // HH:MM, 24-hour clock
   meetingLink: text("meeting_link").notNull(), // checked: Zoom or Google Meet only
+  // A link to the lesson's notes, or null for none. Checked: Google Drive,
+  // Google Docs, or a link ending in .pdf (cleanNotesLink in online-lessons.ts).
+  notesLink: text("notes_link"),
   status: text("status").notNull().default("scheduled"), // scheduled | cancelled
   // Who put it on the timetable. Taken from the teacher's session, never from
   // the browser — the same rule as everything else that records an author.

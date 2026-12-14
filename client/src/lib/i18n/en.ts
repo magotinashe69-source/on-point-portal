@@ -316,6 +316,18 @@ export const en = {
     noClasses: "You have no classes yet. An administrator needs to give you a class on the Staff screen before you can add online lessons.",
     openLink: "Open link",
     couldNotSave: "That did not save. Check your connection and try again.",
+
+    // Notes: a link a teacher attaches to a lesson.
+    addNotes: "Add notes",
+    changeNotes: "Change notes",
+    removeNotes: "Remove notes",
+    openNotes: "Open notes",
+    notesLabel: "Notes link",
+    notesHint: "A Google Drive or Google Docs link, or a link to a PDF. Make sure the file is shared so anyone with the link can open it.",
+    saveNotes: "Save notes",
+    dontSaveNotes: "Cancel",
+    notesSaved: "Notes saved.",
+    notesRemoved: "Notes removed.",
   },
 
   /** The Grade Book: every mark, filterable and printable. */
@@ -1063,6 +1075,7 @@ export const en = {
     join: "Join",
     startsAt: (time: string) => `Starts at ${time}`,
     joinOpensNote: "You can join 10 minutes before the start.",
+    notes: "Notes",
 
     assignments: "Available Assignments",
     assignmentsNote: "Assignments waiting for your submission",

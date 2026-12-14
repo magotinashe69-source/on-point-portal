@@ -1477,6 +1477,63 @@ no Stage 4 link. A teacher gets 403, a deactivated pupil 401. **Between 22:30 an
 01:30 school time the timed half cannot build its lessons, and the run FAILS
 saying so** rather than skipping.
 
+## Online lesson notes
+
+A teacher attaches a **notes link** to an online lesson; learners of that class
+get a **Notes** button on the lesson card. One optional column,
+`online_lessons.notes_link` (added at start-up by `ONLINE_LESSONS_ADDED_COLUMNS`
+in `server/db.ts`, and in both `CREATE TABLE`s).
+
+- **A link, not an upload.** Uploads go to the local `uploads/` folder, which
+  on Render's free plan is wiped on every deploy, and which any signed-in person
+  holding the address can read. A link to the teacher's own Drive avoids both.
+- **Which links:** `cleanNotesLink()` in `shared/online-lessons.ts`. https only,
+  read with the URL reader (no name@, no port, no spaces, at most 500
+  characters, no dot after the site name), and then one of:
+  `drive.google.com` under `/file/`, `/drive/` or exactly `/open`;
+  `docs.google.com` under `/document/`, `/presentation/` or `/spreadsheets/`
+  (and no encoded `%2F`, `%5C` or `%2E` in the path, which would hide a `../`);
+  or any other named site whose **path** ends in `.pdf`. `?file=notes.pdf` is
+  not a PDF; `notes.pdf?dl=1` is. **Not the rest of the Google sites:**
+  `/url?q=` is Google's "go to another website" address, and `/forms/` can ask
+  pupils for details.
+- **What the PDF rule does not promise — on purpose.** "Any link ending in .pdf"
+  was the school's choice. It checks the LINK, not the file: any website is
+  allowed, and nothing opens the link to see it really is a PDF. `localhost`
+  and an IP address written in the link are refused, but a normal-looking name
+  that points at a private address (`10.0.0.1.nip.io`) is not, because the link
+  is never looked up. Teachers are trusted with this, and a learner only sees
+  links from their own class's teachers.
+- **Who:** `PUT /api/online-lessons/:id/notes` with `{ notesLink }` to add or
+  change, `{ notesLink: null }` to remove. The same guards as editing the lesson
+  (`requireTeacher` → `ownOnlineLesson`), so **any teacher of the class**, not
+  only its author. Another class is 404; a cancelled lesson is 400 (the
+  condition is inside the UPDATE). No DELETE address, as for the rest of the
+  table. Editing the lesson itself never touches its notes.
+- **Learners:** `notesLink` rides on `/api/student/online-lessons/today`, re-checked
+  before it is sent, and — unlike the meeting link — whether or not the lesson
+  is open yet. So a learner sees notes **only on the lesson's day**, until it
+  drops off the card 60 minutes after the start. Notes for past lessons would
+  need a list of their own.
+
+### Proving it — `npm run check:lesson-notes`
+
+`script/check-lesson-notes.ts`. Without a server: the column exists, ten good
+links pass and thirty-three tricks are refused, and the route uses the lesson's own
+guards with still no DELETE. With `npm run dev` running: made-up teachers Alpha
+and Delta (both Stage 4) and Beta (Form 1), pupils Kuda (Stage 4) and Rufaro
+(Form 1). Signed out is 401; Alpha adds a Drive link and changes it to Docs;
+Delta, who did not make the lesson, changes it to a PDF; editing the lesson keeps
+the notes; four bad links are refused with the clear message and change nothing;
+Beta gets 404 and a pupil 401; Kuda sees the notes before and after the lesson
+opens; **Rufaro never sees the Stage 4 lesson or its notes**, even with
+`?form=Stage 4`, and does see Form 1's; removing clears Kuda's card; a cancelled
+lesson's notes cannot change. Last, straight against the database: a write
+given only another class's list (a lesson moved away between the look and the
+write) changes neither the notes nor the lesson — both writes keep the class
+check inside the UPDATE, not only before it. Between 23:30 and midnight school
+time the run FAILS saying so.
+
 ## Classes (forms)
 
 Assignments and students are grouped by class:

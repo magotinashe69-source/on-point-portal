@@ -2,8 +2,9 @@
 // the timetable for one of their own classes, changes it, or cancels it.
 //
 // Built for a phone first: one column, one short form, big buttons, and the
-// phone's own date and time pickers. Pupils cannot see these lessons yet —
-// that is Brick 2.
+// phone's own date and time pickers. Pupils of the class see each lesson on
+// their home screen on the day (Brick 2). Each lesson can carry a notes link,
+// added, changed or removed from its card (LessonNotes, below).
 //
 // The screen is tidiness; the server is the lock. Every rule here (own classes
 // only, Zoom or Meet links only, never deleted) is enforced again in
@@ -12,7 +13,7 @@
 import { useEffect, useState } from "react";
 import { useLocation, Link } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { ArrowLeft, Loader2, Pencil, XCircle, ExternalLink, MonitorPlay } from "lucide-react";
+import { ArrowLeft, Loader2, Pencil, XCircle, ExternalLink, MonitorPlay, FileText, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -29,7 +30,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/lib/auth";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { serverMessage, SUBJECT_CODES, subjectName, useLanguage, useT, type Translation } from "@/lib/i18n";
-import { checkOnlineLesson, type OnlineLessonDetails } from "@shared/online-lessons";
+import { checkOnlineLesson, cleanNotesLink, isAllowedNotesLink, type OnlineLessonDetails } from "@shared/online-lessons";
 import type { OnlineLesson } from "@shared/schema";
 import logoPath from "@assets/logo.webp";
 
@@ -384,10 +385,155 @@ function LessonList({
                   </AlertDialog>
                 </div>
               )}
+
+              {!cancelled && <LessonNotes lesson={lesson} />}
             </CardContent>
           </Card>
         );
       })}
     </section>
+  );
+}
+
+/**
+ * The notes row on one lesson's card: add, change or remove a notes link.
+ *
+ * With no notes: one "Add notes" button. Tapping it (or "Change notes") opens
+ * a link box with Save and Cancel underneath. With notes: Open, Change and
+ * Remove. Removing needs no "are you sure?" — a link can simply be added again.
+ *
+ * The link is checked here with the server's own rule, so a mistake is caught
+ * before sending — but the server checks it again whatever this sends.
+ */
+function LessonNotes({ lesson }: { lesson: OnlineLesson }) {
+  const t = useT();
+  const { toast } = useToast();
+  const [editing, setEditing] = useState(false);
+  const [link, setLink] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const hasNotes = isAllowedNotesLink(lesson.notesLink);
+
+  // One request for all three jobs: a link adds or changes, null removes.
+  const saveNotes = useMutation({
+    mutationFn: async (notesLink: string | null) =>
+      (await apiRequest("PUT", `/api/online-lessons/${lesson.id}/notes`, { notesLink })).json(),
+    onSuccess: (reply: { lesson?: OnlineLesson }, notesLink) => {
+      // Put the saved lesson on the card straight away, from the server's own
+      // reply, so "Open notes" never opens the OLD link while the list reloads.
+      const saved = reply?.lesson;
+      if (saved) {
+        queryClient.setQueryData<OnlineLessonsReply>(QUERY_KEY, (old) =>
+          old ? { ...old, lessons: old.lessons.map((l) => (l.id === saved.id ? saved : l)) } : old);
+      }
+      toast({ title: notesLink === null ? t.onlineLessons.notesRemoved : t.onlineLessons.notesSaved });
+      stopEditing();
+      queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+    },
+    onError: (err) => setProblem(refusalText(t, err, t.onlineLessons.couldNotSave)),
+  });
+
+  function startEditing() {
+    setLink(lesson.notesLink ?? "");
+    setProblem(null);
+    setEditing(true);
+  }
+
+  // Closing the box also clears any red message, so it is not left showing
+  // under the Open / Change / Remove buttons when nothing is wrong any more.
+  function stopEditing() {
+    setEditing(false);
+    setProblem(null);
+  }
+
+  function submit(event: React.FormEvent) {
+    event.preventDefault();
+    // An empty box means "no notes". On a lesson that has some, that is a
+    // remove — the same as the Remove button. With none, there is nothing to do.
+    if (link.trim() === "") {
+      if (hasNotes) saveNotes.mutate(null);
+      else stopEditing();
+      return;
+    }
+    const cleaned = cleanNotesLink(link);
+    if (!cleaned) {
+      setProblem(t.server.notesLinkNotAllowed);
+      return;
+    }
+    saveNotes.mutate(cleaned);
+  }
+
+  if (editing) {
+    return (
+      <form onSubmit={submit} className="space-y-2 border-t pt-3" noValidate>
+        <Label htmlFor={`notes-link-${lesson.id}`}>{t.onlineLessons.notesLabel}</Label>
+        <Input
+          id={`notes-link-${lesson.id}`} type="url" inputMode="url" autoComplete="off" autoCapitalize="none"
+          spellCheck={false} placeholder="https://" className="h-12 text-base"
+          value={link} onChange={(e) => { setLink(e.target.value); setProblem(null); }}
+          data-testid={`input-notes-link-${lesson.id}`}
+        />
+        <p className="text-sm text-muted-foreground">{t.onlineLessons.notesHint}</p>
+        {problem && (
+          <p role="alert" className="text-sm font-medium text-destructive" data-testid={`text-notes-problem-${lesson.id}`}>
+            {problem}
+          </p>
+        )}
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <Button type="submit" className="h-11" disabled={saveNotes.isPending}
+            data-testid={`button-save-notes-${lesson.id}`}>
+            {saveNotes.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+            {t.onlineLessons.saveNotes}
+          </Button>
+          <Button type="button" variant="outline" className="h-11" onClick={stopEditing}
+            data-testid={`button-cancel-notes-${lesson.id}`}>
+            {t.onlineLessons.dontSaveNotes}
+          </Button>
+        </div>
+      </form>
+    );
+  }
+
+  if (!hasNotes) {
+    return (
+      <div className="border-t pt-3">
+        <Button variant="outline" className="h-11 w-full" onClick={startEditing}
+          data-testid={`button-add-notes-${lesson.id}`}>
+          <FileText className="h-4 w-4 mr-1" />
+          {t.onlineLessons.addNotes}
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="border-t pt-3 space-y-2">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <Button asChild variant="outline" className="h-11">
+          <a href={lesson.notesLink!} target="_blank" rel="noopener noreferrer"
+            data-testid={`link-notes-${lesson.id}`}>
+            <FileText className="h-4 w-4 mr-1" />
+            {t.onlineLessons.openNotes}
+          </a>
+        </Button>
+        {/* Not while a remove is on its way: when it finished it would close
+            the box the teacher had just opened, and lose what they typed. */}
+        <Button variant="outline" className="h-11" onClick={startEditing} disabled={saveNotes.isPending}
+          data-testid={`button-change-notes-${lesson.id}`}>
+          <Pencil className="h-4 w-4 mr-1" />
+          {t.onlineLessons.changeNotes}
+        </Button>
+        <Button variant="outline" className="h-11 text-destructive" disabled={saveNotes.isPending}
+          onClick={() => saveNotes.mutate(null)} data-testid={`button-remove-notes-${lesson.id}`}>
+          <Trash2 className="h-4 w-4 mr-1" />
+          {t.onlineLessons.removeNotes}
+        </Button>
+      </div>
+      {problem && (
+        <p role="alert" className="text-sm font-medium text-destructive" data-testid={`text-notes-problem-${lesson.id}`}>
+          {problem}
+        </p>
+      )}
+    </div>
   );
 }

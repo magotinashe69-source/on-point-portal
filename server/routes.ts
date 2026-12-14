@@ -39,6 +39,7 @@ import {
 } from "@shared/question-bank";
 import {
   checkOnlineLesson, teacherClasses, schoolClock, lessonJoinState, isAllowedMeetingLink,
+  cleanNotesLink, isAllowedNotesLink,
   type TodaysLesson,
 } from "@shared/online-lessons";
 import { buildCompletedWork, buildSubmissionReview, buildSupportReport } from "./parent-work";
@@ -4002,6 +4003,19 @@ export async function registerRoutes(
     return lesson;
   }
 
+  /**
+   * A write changed nothing: the lesson was cancelled, or moved out of the
+   * teacher's classes, between the look and the write. Look again and say
+   * which — "cancelled", or "not found" exactly as for another class's lesson.
+   */
+  async function answerUnchangedLesson(res: Response, id: number) {
+    const now = await storage.getOnlineLesson(id);
+    if (now?.status === "cancelled") {
+      return res.status(400).json({ success: false, ...say("onlineLessonCancelled") });
+    }
+    return res.status(404).json({ success: false, ...say("onlineLessonNotFound") });
+  }
+
   // The teacher's classes, and every online lesson in them.
   app.get("/api/online-lessons", async (req, res) => {
     try {
@@ -4056,14 +4070,48 @@ export async function registerRoutes(
       if (!me.classes.includes(checked.lesson.form)) {
         return res.status(403).json({ success: false, ...say("onlineLessonNotYourClass") });
       }
-      const lesson = await storage.updateOnlineLesson(existing.id, checked.lesson);
-      // Nothing changed means it was cancelled between the look and the write.
-      if (!lesson) {
-        return res.status(400).json({ success: false, ...say("onlineLessonCancelled") });
-      }
+      const lesson = await storage.updateOnlineLesson(existing.id, checked.lesson, me.classes);
+      // Nothing changed: cancelled, or moved to another class, since the look.
+      if (!lesson) return answerUnchangedLesson(res, existing.id);
       res.json({ success: true, lesson });
     } catch (error) {
       console.error("Edit online lesson error:", error);
+      res.status(500).json({ success: false, ...say("serverError") });
+    }
+  });
+
+  // Add, change or remove a lesson's notes link. The same guards as editing
+  // the lesson, so ANY teacher of that class can do it — not only the teacher
+  // who put it on the timetable. { notesLink: "https://..." } adds or changes;
+  // { notesLink: null } removes. There is no DELETE address: nothing about an
+  // online lesson is ever deleted, and removing notes is just clearing a field.
+  app.put("/api/online-lessons/:id/notes", async (req, res) => {
+    try {
+      if (!(await requireTeacher(req, res))) return;
+      const me = await onlineLessonTeacher(req, res);
+      if (!me) return;
+      const existing = await ownOnlineLesson(req, res, me.classes);
+      if (!existing) return;
+      if (existing.status === "cancelled") {
+        return res.status(400).json({ success: false, ...say("onlineLessonCancelled") });
+      }
+
+      // null means "remove". Anything else must be a link we accept.
+      const raw = req.body?.notesLink;
+      let notesLink: string | null = null;
+      if (raw !== null) {
+        notesLink = cleanNotesLink(raw);
+        if (!notesLink) {
+          return res.status(400).json({ success: false, ...say("notesLinkNotAllowed") });
+        }
+      }
+
+      const lesson = await storage.setOnlineLessonNotes(existing.id, notesLink, me.classes);
+      // Nothing changed: cancelled, or moved to another class, since the look.
+      if (!lesson) return answerUnchangedLesson(res, existing.id);
+      res.json({ success: true, lesson });
+    } catch (error) {
+      console.error("Online lesson notes error:", error);
       res.status(500).json({ success: false, ...say("serverError") });
     }
   });
@@ -4116,12 +4164,15 @@ export async function registerRoutes(
       const lessons: TodaysLesson[] = [];
       for (const row of rows) {
         const state = lessonJoinState(row, now);
+        // Notes are sent whether or not the lesson is open yet — only the
+        // meeting link waits. Checked again, like the meeting link below.
+        const notes = isAllowedNotesLink(row.notesLink) ? { notesLink: row.notesLink! } : {};
         if (state === "upcoming") {
-          lessons.push({ id: row.id, subject: row.subject, startTime: row.startTime, state });
+          lessons.push({ id: row.id, subject: row.subject, startTime: row.startTime, state, ...notes });
         } else if (state === "open" && isAllowedMeetingLink(row.meetingLink)) {
           // The link was checked when it was saved; checking again costs
           // nothing and means a bad row can never become a Join button.
-          lessons.push({ id: row.id, subject: row.subject, startTime: row.startTime, state, meetingLink: row.meetingLink });
+          lessons.push({ id: row.id, subject: row.subject, startTime: row.startTime, state, meetingLink: row.meetingLink, ...notes });
         }
         // "ended" (and anything else) is left out: it drops off the card.
       }

@@ -74,6 +74,106 @@ export function isAllowedMeetingLink(raw: unknown): boolean {
   return cleanMeetingLink(raw) !== null;
 }
 
+// ─── Notes links ─────────────────────────────────────────────────────────────
+
+/** Longer than any real notes link, short enough that nobody stores an essay. */
+export const MAX_NOTES_LINK_LENGTH = 500;
+
+/**
+ * The two Google sites a notes link may point at, and the parts of each site
+ * that hold a file. Only these parts: the rest of each site includes Google's
+ * own "go to another website" address (/url?q=...), which would send a pupil
+ * to any page at all with no .pdf in sight, and Google Forms, which can ask
+ * pupils for their details.
+ */
+const NOTES_GOOGLE_PATHS: Record<string, string[]> = {
+  // A file (/file/d/...), a folder (/drive/folders/...), or an older share
+  // link (exactly /open, as in /open?id=...).
+  "drive.google.com": ["/file/", "/drive/", "/open"],
+  // A document, a set of slides, or a spreadsheet.
+  "docs.google.com": ["/document/", "/presentation/", "/spreadsheets/"],
+};
+
+/**
+ * The notes link, cleaned up, if it is one we accept — otherwise null.
+ *
+ * Accepted:
+ *   * a Google Drive link — the site is exactly drive.google.com, and it is a
+ *     file, a folder or a share link;
+ *   * a Google Docs link  — the site is exactly docs.google.com, and it is a
+ *     document, slides or a spreadsheet;
+ *   * a PDF on any other site — the link's PATH ends in .pdf (capitals are
+ *     fine). Only the path counts, not anything after ? or #, so
+ *     ".../notes.pdf?dl=1" is a PDF but ".../view?file=notes.pdf" is not.
+ *
+ * What the PDF rule does NOT promise, on purpose (the school chose "any link
+ * ending in .pdf"): it is a check of the LINK, not of the file. Any website is
+ * allowed, and nothing opens the link to see that it really is a PDF — a page
+ * at ".../login.pdf" that is really a sign-in form gets through. Teachers are
+ * trusted with this; a learner only ever sees links from their own class's
+ * teachers.
+ *
+ * Read with the URL reader, exactly like cleanMeetingLink() above, so the same
+ * tricks fail: a look-alike site, a "name@" in front of the site, http, a
+ * script. The names "localhost" and "*.localhost", and a bare IP address
+ * written out in the link (127.0.0.1, [::1]), are refused for a PDF too. That
+ * is a check of what is WRITTEN: a normal-looking name that the internet
+ * happens to point at a private address (such as 10.0.0.1.nip.io) is not
+ * caught, because the link is never looked up. A site name ending in a dot
+ * ("localhost.") is refused: a real link never has one, and it is the way
+ * round a plain comparison with "localhost".
+ *
+ * What comes back is the link as the URL reader wrote it out, so what is
+ * stored is exactly what was checked.
+ */
+export function cleanNotesLink(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const text = raw.trim();
+  if (text === "" || text.length > MAX_NOTES_LINK_LENGTH) return null;
+  if (/\s/.test(text)) return null;
+  if (!/^https:\/\//i.test(text)) return null;
+
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return null;
+  }
+
+  if (url.protocol !== "https:") return null;
+  if (url.username || url.password) return null;
+  if (url.port) return null;
+
+  const site = url.hostname; // already lower case
+  // "localhost." and "drive.google.com." are the same sites as without the
+  // dot — refuse the dotted form, so every comparison below means what it says.
+  if (site.endsWith(".")) return null;
+
+  // A Google site: only the parts that hold a file.
+  const googlePaths = NOTES_GOOGLE_PATHS[site];
+  if (googlePaths) {
+    // The URL reader resolves a plain "/../", but NOT one written in code:
+    // "/file/..%2F..%2Furl" stays as it is and would look like a file. So a
+    // Google path with an encoded "/", "\" or "." in it is refused outright —
+    // a real Drive or Docs link never needs one.
+    if (/%(2f|5c|2e)/i.test(url.pathname)) return null;
+    // An entry ending in "/" is the start of a path ("/file/..."); any other
+    // entry is a whole path on its own ("/open", and nothing longer).
+    const fits = googlePaths.some((p) => (p.endsWith("/") ? url.pathname.startsWith(p) : url.pathname === p));
+    return fits ? url.href : null;
+  }
+
+  // Anything else must be a PDF on a real, named website.
+  const isNamedSite = site.includes(".") && !site.startsWith("[") && !/^[\d.]+$/.test(site);
+  if (!isNamedSite || site === "localhost" || site.endsWith(".localhost")) return null;
+  return url.pathname.toLowerCase().endsWith(".pdf") ? url.href : null;
+}
+
+/** True for a notes link a teacher is allowed to save. */
+export function isAllowedNotesLink(raw: unknown): boolean {
+  return cleanNotesLink(raw) !== null;
+}
+
 /** A real calendar date written as YYYY-MM-DD. 2027-02-30 is refused. */
 export function isLessonDate(value: unknown): value is string {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -237,4 +337,10 @@ export interface TodaysLesson {
   startTime: string;
   state: "upcoming" | "open";
   meetingLink?: string;
+  /**
+   * The lesson's notes, when the teacher has added some. Unlike the meeting
+   * link this is sent whether or not the lesson is open yet: notes are for
+   * reading before, during and after the lesson.
+   */
+  notesLink?: string;
 }
