@@ -145,6 +145,7 @@ export interface IStorage {
   getScheduledOnlineLessonsForDay(form: string, lessonDate: string): Promise<OnlineLesson[]>;
   createOnlineLesson(lesson: InsertOnlineLesson): Promise<OnlineLesson>;
   updateOnlineLesson(id: number, details: OnlineLessonDetails): Promise<OnlineLesson | undefined>;
+  setOnlineLessonNotes(id: number, notesLink: string | null): Promise<OnlineLesson | undefined>;
   cancelOnlineLesson(id: number): Promise<OnlineLesson | undefined>;
 
   // Export Logs
@@ -847,6 +848,22 @@ export class DatabaseStorage implements IStorage {
    * Cancel a lesson: mark it cancelled and note when. Nothing is deleted.
    * Cancelling one that is already cancelled leaves it exactly as it was.
    */
+  /**
+   * Add, change (a link) or remove (null) a lesson's notes.
+   *
+   * Only a SCHEDULED lesson is changed, and the condition is in the update
+   * itself — the same rule as updateOnlineLesson(). Returns undefined when
+   * nothing changed, which means the lesson was cancelled.
+   */
+  async setOnlineLessonNotes(id: number, notesLink: string | null): Promise<OnlineLesson | undefined> {
+    const [updated] = await db
+      .update(onlineLessons)
+      .set({ notesLink, updatedAt: new Date() })
+      .where(and(eq(onlineLessons.id, id), eq(onlineLessons.status, "scheduled")))
+      .returning();
+    return updated || undefined;
+  }
+
   async cancelOnlineLesson(id: number): Promise<OnlineLesson | undefined> {
     const now = new Date();
     const [cancelled] = await db

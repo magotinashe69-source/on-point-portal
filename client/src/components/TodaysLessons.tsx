@@ -16,8 +16,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { QueryError } from "@/components/QueryError";
 import { subjectName, useT } from "@/lib/i18n";
-import { isAllowedMeetingLink, type TodaysLesson } from "@shared/online-lessons";
-import { Loader2, Video, Clock } from "lucide-react";
+import { isAllowedMeetingLink, isAllowedNotesLink, type TodaysLesson } from "@shared/online-lessons";
+import { Loader2, Video, Clock, FileText } from "lucide-react";
 
 /** How often to ask the server again, in milliseconds. */
 const REFRESH_EVERY_MS = 30_000;
@@ -79,6 +79,8 @@ function LessonRow({ lesson }: { lesson: TodaysLesson }) {
   // Only a lesson the server says is open, with a link that passes the same
   // check the server uses, ever becomes a working button.
   const canJoin = lesson.state === "open" && isAllowedMeetingLink(lesson.meetingLink);
+  // The same for notes: only a link that passes the server's own check.
+  const hasNotes = isAllowedNotesLink(lesson.notesLink);
 
   return (
     <li className="rounded-lg border p-4" data-testid={`todays-lesson-${lesson.id}`}>
@@ -107,6 +109,22 @@ function LessonRow({ lesson }: { lesson: TodaysLesson }) {
           </p>
           <p className="text-sm text-muted-foreground mt-1">{t.studentDash.joinOpensNote}</p>
         </div>
+      )}
+
+      {/* The lesson's notes, if the teacher added some. Shown before the
+          lesson opens too: notes are for reading before, during and after. */}
+      {hasNotes && (
+        <Button asChild variant="outline" size="lg" className="w-full h-12 mt-2 text-base">
+          <a
+            href={lesson.notesLink}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid={`button-notes-${lesson.id}`}
+          >
+            <FileText className="h-5 w-5 mr-2" />
+            {t.studentDash.notes}
+          </a>
+        </Button>
       )}
     </li>
   );

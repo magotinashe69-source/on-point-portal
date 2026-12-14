@@ -74,6 +74,64 @@ export function isAllowedMeetingLink(raw: unknown): boolean {
   return cleanMeetingLink(raw) !== null;
 }
 
+// ─── Notes links ─────────────────────────────────────────────────────────────
+
+/** Longer than any real notes link, short enough that nobody stores an essay. */
+export const MAX_NOTES_LINK_LENGTH = 500;
+
+/** The two Google sites a notes link may point at, whatever the path. */
+const NOTES_GOOGLE_SITES = ["drive.google.com", "docs.google.com"];
+
+/**
+ * The notes link, cleaned up, if it is one we accept — otherwise null.
+ *
+ * Accepted:
+ *   * a Google Drive link   — the site is exactly drive.google.com;
+ *   * a Google Docs link    — the site is exactly docs.google.com;
+ *   * a PDF on any other site — the link's PATH ends in .pdf (capitals are
+ *     fine). Only the path counts, not anything after ? or #, so
+ *     ".../notes.pdf?dl=1" is a PDF but ".../view?file=notes.pdf" is not.
+ *
+ * Read with the URL reader, exactly like cleanMeetingLink() above, so the same
+ * tricks fail: a look-alike site, a "name@" in front of the site, http, a
+ * script. A PDF on "localhost" or a bare IP address is refused too — those
+ * point at somebody's own machine, never at a teacher's notes.
+ *
+ * What comes back is the link as the URL reader wrote it out, so what is
+ * stored is exactly what was checked.
+ */
+export function cleanNotesLink(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const text = raw.trim();
+  if (text === "" || text.length > MAX_NOTES_LINK_LENGTH) return null;
+  if (/\s/.test(text)) return null;
+  if (!/^https:\/\//i.test(text)) return null;
+
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return null;
+  }
+
+  if (url.protocol !== "https:") return null;
+  if (url.username || url.password) return null;
+  if (url.port) return null;
+
+  const site = url.hostname; // already lower case
+  if (NOTES_GOOGLE_SITES.includes(site)) return url.href;
+
+  // Anything else must be a PDF on a real, named website.
+  const isNamedSite = site.includes(".") && !site.startsWith("[") && !/^[\d.]+$/.test(site);
+  if (!isNamedSite || site === "localhost" || site.endsWith(".localhost")) return null;
+  return url.pathname.toLowerCase().endsWith(".pdf") ? url.href : null;
+}
+
+/** True for a notes link a teacher is allowed to save. */
+export function isAllowedNotesLink(raw: unknown): boolean {
+  return cleanNotesLink(raw) !== null;
+}
+
 /** A real calendar date written as YYYY-MM-DD. 2027-02-30 is refused. */
 export function isLessonDate(value: unknown): value is string {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -237,4 +295,10 @@ export interface TodaysLesson {
   startTime: string;
   state: "upcoming" | "open";
   meetingLink?: string;
+  /**
+   * The lesson's notes, when the teacher has added some. Unlike the meeting
+   * link this is sent whether or not the lesson is open yet: notes are for
+   * reading before, during and after the lesson.
+   */
+  notesLink?: string;
 }

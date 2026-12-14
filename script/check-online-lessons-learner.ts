@@ -255,7 +255,8 @@ async function main() {
     "the cancelled lesson is never shown");
   check(!kudaIds.includes(tomorrowId) && !kudaRead.text.includes(LINK_TOMORROW),
     "tomorrow's lesson is not shown today");
-  check(kudaLessons.every((l) => Object.keys(l).every((k) => ["id", "subject", "startTime", "state", "meetingLink"].includes(k))),
+  // notesLink is allowed too: the teacher's notes (see check:lesson-notes).
+  check(kudaLessons.every((l) => Object.keys(l).every((k) => ["id", "subject", "startTime", "state", "meetingLink", "notesLink"].includes(k))),
     "each lesson carries only what the card shows (no class, author or status)",
     JSON.stringify(kudaLessons[0] ?? {}));
 

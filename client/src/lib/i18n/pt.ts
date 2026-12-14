@@ -262,6 +262,18 @@ export const pt: Translation = {
     noClasses: "Ainda não tem turmas. Um administrador tem de lhe atribuir uma turma no ecrã Pessoal antes de poder marcar aulas online.",
     openLink: "Abrir ligação",
     couldNotSave: "Não foi guardado. Verifique a sua ligação e tente novamente.",
+
+    // Apontamentos: uma ligação que o professor junta a uma aula.
+    addNotes: "Juntar apontamentos",
+    changeNotes: "Alterar apontamentos",
+    removeNotes: "Retirar apontamentos",
+    openNotes: "Abrir apontamentos",
+    notesLabel: "Ligação dos apontamentos",
+    notesHint: "Uma ligação do Google Drive ou do Google Docs, ou de um PDF. Confirme que o ficheiro está partilhado para que qualquer pessoa com a ligação o possa abrir.",
+    saveNotes: "Guardar apontamentos",
+    dontSaveNotes: "Cancelar",
+    notesSaved: "Apontamentos guardados.",
+    notesRemoved: "Apontamentos retirados.",
   },
 
   gradeBook: {
@@ -976,6 +988,7 @@ export const pt: Translation = {
     join: "Entrar",
     startsAt: (time: string) => `Começa às ${time}`,
     joinOpensNote: "Pode entrar 10 minutos antes do início.",
+    notes: "Apontamentos",
 
     assignments: "Trabalhos por entregar",
     assignmentsNote: "Trabalhos à espera da sua entrega",
@@ -1322,6 +1335,7 @@ export const pt: Translation = {
     onlineLessonNotFound: "Essa aula online não foi encontrada.",
     onlineLessonCancelled: "Esta aula foi cancelada, por isso não pode ser alterada.",
     todaysLessonsPupilsOnly: "As aulas de hoje no ecrã inicial são só para alunos.",
+    notesLinkNotAllowed: "A ligação dos apontamentos tem de ser do Google Drive ou do Google Docs, ou de um PDF terminado em .pdf. Tem de começar por https://.",
 
     // Coisas que correram bem
     deadlineExtended: "Prazo alargado com sucesso",

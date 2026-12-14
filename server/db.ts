@@ -189,6 +189,7 @@ CREATE TABLE IF NOT EXISTS online_lessons (
   lesson_date TEXT NOT NULL,
   start_time TEXT NOT NULL,
   meeting_link TEXT NOT NULL,
+  notes_link TEXT,
   status TEXT NOT NULL DEFAULT 'scheduled',
   created_by_id INTEGER NOT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT now(),
@@ -269,6 +270,14 @@ const SUBMISSIONS_ADDED_COLUMNS: { name: string; type: string }[] = [
   { name: "received_at", type: "TIMESTAMP" },
 ];
 
+// Columns added to online_lessons after it first shipped. Nullable: a lesson
+// with no notes simply has none. The CREATE TABLE above already has it, for a
+// brand-new database; this list is for a database where the table already
+// exists (including production).
+const ONLINE_LESSONS_ADDED_COLUMNS: { name: string; type: string }[] = [
+  { name: "notes_link", type: "TEXT" },
+];
+
 // Filled in below depending on which database we use.
 let activeDb: unknown;
 let pgPoolInstance: pg.Pool | undefined;
@@ -311,6 +320,9 @@ if (usePostgres) {
     }
     for (const col of SUBMISSIONS_ADDED_COLUMNS) {
       await pgPoolInstance!.query(`ALTER TABLE submissions ADD COLUMN IF NOT EXISTS ${col.name} ${col.type}`);
+    }
+    for (const col of ONLINE_LESSONS_ADDED_COLUMNS) {
+      await pgPoolInstance!.query(`ALTER TABLE online_lessons ADD COLUMN IF NOT EXISTS ${col.name} ${col.type}`);
     }
     // Columns the app no longer uses (see server/retired-columns.ts).
     for (const { table, column } of RETIRED_COLUMNS) {
@@ -380,6 +392,10 @@ if (usePostgres) {
       // SQLite keeps timestamps as numbers, as the rest of this file does.
       const type = col.type.replace("TIMESTAMP", "INTEGER");
       try { await client.execute(`ALTER TABLE submissions ADD COLUMN ${col.name} ${type}`); }
+      catch { /* column already present */ }
+    }
+    for (const col of ONLINE_LESSONS_ADDED_COLUMNS) {
+      try { await client.execute(`ALTER TABLE online_lessons ADD COLUMN ${col.name} ${col.type}`); }
       catch { /* column already present */ }
     }
     // Columns the app no longer uses (see server/retired-columns.ts). SQLite
