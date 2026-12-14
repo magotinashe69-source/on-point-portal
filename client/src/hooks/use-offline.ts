@@ -66,6 +66,19 @@ export function useOutbox(studentId: number | undefined): OutboxView {
 }
 
 /**
+ * Fetch a list again, dropping any request for it already on its way.
+ *
+ * When the connection returns, the lists are asked for at the same moment the
+ * waiting work is sent. A list that left first does not have the work in it, and
+ * a first request is never replaced by a plain refresh. The homework then had no
+ * status at all until the app was reloaded.
+ */
+async function askAgain(queryKey: unknown[]): Promise<void> {
+  await queryClient.cancelQueries({ queryKey });
+  await queryClient.invalidateQueries({ queryKey });
+}
+
+/**
  * Sends waiting work on its own, whichever page the child is on. Used once, at
  * the top of the app, so it starts on signing in and stops on signing out.
  */
@@ -83,8 +96,8 @@ export function useOfflineSync(studentId: number | undefined): void {
       const newest = recentlySent(studentId)[0]?.clientId;
       if (!newest || newest === lastSent) return;
       lastSent = newest;
-      queryClient.invalidateQueries({ queryKey: ["/api/submissions"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/students", studentId, "stats"] });
+      void askAgain(["/api/submissions"]);
+      void askAgain(["/api/students", studentId, "stats"]);
     });
 
     return () => { left = true; stop?.(); stopListening(); };

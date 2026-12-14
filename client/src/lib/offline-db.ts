@@ -61,16 +61,55 @@ export function paperKey(studentId: number, assignmentId: number): string {
   return `${studentId}:${assignmentId}`;
 }
 
+// --- Opening the store, which can get stuck ---
+//
+// The first time a phone uses this, the store has to be made. If the child
+// leaves the page in that instant, Chrome may keep the old page frozen (so that
+// Back is quick) with its request half done, and every later page then waits
+// behind it. It does not clear by itself, and reloading does not help. Two
+// things put that right:
+//
+//   1. Each page listens on a channel while it is opening the store, and a page
+//      that is kept waiting sends a message on it. Chrome throws away a frozen
+//      page that is sent a message, and the wait ends.
+//   2. If it still has not opened after a few seconds we stop waiting. Handing
+//      in writes the work down first, so waiting for ever would mean a child
+//      could not hand in at all, even with a good connection.
+
+const OPENING_CHANNEL = "onpoint-offline-opening";
+const NUDGE_EVERY_MS = 250;
+const GIVE_UP_AFTER_MS = 5000;
+
 let openPromise: Promise<IDBDatabase> | null = null;
+
+/** Ask any frozen page to let go of the store. Hands back the way to stop. */
+function nudgeFrozenPages(): () => void {
+  if (typeof BroadcastChannel === "undefined") return () => {};
+  try {
+    const channel = new BroadcastChannel(OPENING_CHANNEL);
+    // Listening is what lets THIS page be thrown away, if it is the frozen one.
+    channel.onmessage = () => { /* nothing to do when awake */ };
+    const timer = setInterval(() => channel.postMessage("waiting"), NUDGE_EVERY_MS);
+    return () => { clearInterval(timer); channel.close(); };
+  } catch {
+    return () => {};
+  }
+}
 
 function open(): Promise<IDBDatabase> {
   if (openPromise) return openPromise;
 
-  openPromise = new Promise((resolve, reject) => {
+  const opening = new Promise<IDBDatabase>((resolve, reject) => {
     if (typeof indexedDB === "undefined") {
       reject(new Error("This browser cannot save work offline."));
       return;
     }
+    const stopNudging = nudgeFrozenPages();
+    const giveUp = setTimeout(() => {
+      stopNudging();
+      reject(new Error("Offline storage did not answer."));
+    }, GIVE_UP_AFTER_MS);
+
     const request = indexedDB.open(DB_NAME, DB_VERSION);
 
     request.onupgradeneeded = () => {
@@ -81,14 +120,29 @@ function open(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(OUTBOX)) db.createObjectStore(OUTBOX, { keyPath: "clientId" });
     };
 
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error("Could not open offline storage."));
+    request.onsuccess = () => {
+      clearTimeout(giveUp);
+      stopNudging();
+      // If it answers after we gave up, this is simply used from now on.
+      openPromise = Promise.resolve(request.result);
+      resolve(request.result);
+    };
+    request.onerror = () => {
+      clearTimeout(giveUp);
+      stopNudging();
+      // Not remembered for ever, or one bad moment (a private window, a full
+      // disk) would leave offline mode broken until the app restarts.
+      openPromise = null;
+      reject(request.error ?? new Error("Could not open offline storage."));
+    };
   });
 
-  // A failed open must not be remembered for ever, or one bad moment (a private
-  // window, a full disk) would leave offline mode broken until the app restarts.
-  openPromise.catch(() => { openPromise = null; });
-  return openPromise;
+  // After giving up, the refusal IS remembered while the request is still
+  // waiting. Asking again would only join the same queue, and make a child
+  // handing in wait the five seconds several times over.
+  openPromise = opening;
+  opening.catch(() => { /* each caller deals with it */ });
+  return opening;
 }
 
 /** Run one job against a store and hand back its result. */

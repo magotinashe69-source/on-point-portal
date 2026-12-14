@@ -1166,6 +1166,31 @@ uses up the eight tries (`keepTrying`). A server that keeps failing does, and th
 child is then offered **Try again** as well as Remove. Removing it keeps the
 answers with the saved paper.
 
+### The phone's storage can get stuck
+
+The first time a phone uses the store, Chrome has to make it. Leave the page in
+that instant and Chrome may keep the old page frozen (its back/forward cache)
+with the request half done. Every later page then waits behind it, and neither
+time nor a reload clears it. `check:offline:pwa` failed about half the time
+because of this, after passing twice by luck. `open()` in `offline-db.ts`:
+
+* **sends a message to any frozen page** (`BroadcastChannel`) while it is kept
+  waiting. Chrome throws away a frozen page that is sent one, and the wait ends.
+  Cancelling on the way out does not work: at that point there is nothing to
+  cancel yet. A web lock did not work either.
+* **gives up after five seconds.** Handing in writes the work down first, so
+  waiting for ever meant a child could not hand in even with a good connection.
+
+The answer boxes are locked until the phone has been read (`stillReading`),
+because they are filled then and anything typed before would be wiped.
+
+### A list asked for before the work arrived is out of date
+
+When the signal returns, the home screen asks for the list of work at the same
+moment the waiting work is sent. `invalidateQueries()` does not replace a FIRST
+request already on its way, so the old answer stayed and the homework had no
+status until a reload. `askAgain()` in `use-offline.ts` cancels first.
+
 ### The order of the checks in POST /api/submissions matters
 
 The `clientSubmissionId` lookup runs **before** the "you have already handed
@@ -1292,8 +1317,12 @@ it, pull the network out.
   thrown away before the school confirms it — and must not be stored twice when
   it goes again. Also: answers surviving a reload and a returning signal, a
   connection cut before the hand-in arrives, an ONLINE hand-in whose reply is
-  lost, sending from another page, Try again, the three statuses, and a second
-  child on the same phone seeing none of it. 62 checks.
+  lost, sending from another page, Try again, the three statuses, a list that
+  left before the work arrived, storage that never answers, and a second child
+  on the same phone seeing none of it. 70 checks.
+
+  **These depend on timing, so one green run proves little.** After changing
+  anything offline, run this and the one below several times.
 * **`npm run check:offline:pwa`** — builds the app and serves it on port 5050
   with `NODE_ENV=production`, which is the only way to exercise the service
   worker: it is deliberately never registered in development, so `npm run dev`

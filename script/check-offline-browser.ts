@@ -556,6 +556,70 @@ async function main() {
   check((await submissionsAtSchool(fifth.id)).length === 1, "once");
 
   // =======================================================================
+  section("The home screen asked for the list just before the work arrived");
+  // =======================================================================
+  //
+  // The list of work is held on its way back until the waiting work has been
+  // sent, so the answer that arrives is out of date.
+
+  const racePaper = await makePaper(`Browser paper race ${stamp}`);
+  await page.goto(`${BASE}/student/submit/${racePaper.id}`);
+  await savedByOpening(page);
+  for (let i = 0; i < rightAnswers.length; i++) await page.fill(`input-number-${i}`, rightAnswers[i]);
+  const putBack = await cutFromSchool(page);
+  await page.click("button-submit");
+  await page.waitFor(`return location.pathname === "/student/dashboard"`, "the hand-in to be kept");
+  // Out of the app, or this tab would send the work before the other one opens.
+  await page.goto("about:blank");
+  await putBack();
+
+  const raceTab = await browser.newPage();
+  const heldLists: string[] = [];
+  raceTab.onRequestPaused((params) => { heldLists.push(params.requestId); });
+  await raceTab.interceptRequests("*/api/submissions*studentId=*", "Response");
+  await raceTab.goto(`${BASE}/student/dashboard`);
+  check(await waitUntil(async () => (await outbox(raceTab)).length === 0 && heldLists.length > 1, 20000),
+    "the work is sent while the first list is still on its way, and the list is asked for again", `${heldLists.length} requests`);
+  await raceTab.stopIntercepting();
+  check(await waitUntil(async () => (await statusOf(raceTab, `status-homework-${racePaper.id}`)) === "sent", 10000),
+    "and the homework still reads Sent to school", await statusOf(raceTab, `status-homework-${racePaper.id}`));
+  await page.goto(`${BASE}/student/dashboard`);
+
+  // =======================================================================
+  section("The phone's storage never answers");
+  // =======================================================================
+  //
+  // Chrome can leave the store stuck behind a frozen page (see offline-db.ts).
+  // Rare and down to timing, so here it is made to happen: opening the store
+  // simply never gets a reply.
+
+  const stuckPaper = await makePaper(`Browser paper stuck ${stamp}`);
+  await page.evaluate(`
+    window.__nudges = 0;
+    const channel = new BroadcastChannel("onpoint-offline-opening");
+    channel.onmessage = () => { window.__nudges++; };
+  `);
+  const stuckTab = await browser.newPage();
+  await stuckTab.beforeEveryPage(`IDBFactory.prototype.open = function () { return {}; };`);
+  await stuckTab.goto(`${BASE}/student/submit/${stuckPaper.id}`);
+  await stuckTab.waitForTestId("input-number-0");
+  const canType = () => stuckTab.evaluate<boolean>(`return !document.querySelector('[data-testid="input-number-0"]').matches(":disabled")`);
+  check(!(await canType()), "the boxes are locked while the phone is being read, so nothing typed can be wiped");
+  check(await waitUntil(canType, 8000), "and open once it gives up waiting, in seconds");
+  for (let i = 0; i < rightAnswers.length; i++) await stuckTab.fill(`input-number-${i}`, rightAnswers[i]);
+  await stuckTab.click("button-submit");
+  check(await waitUntil(async () => (await page.evaluate<number>(`return window.__nudges`)) > 0, 5000),
+    "a page kept waiting asks any frozen page to let go");
+  const gotThrough = await waitUntil(async () => (await submissionsAtSchool(stuckPaper.id)).length > 0, 15000);
+  check(gotThrough, "and handing in with a connection still works, rather than waiting for ever");
+  check((await submissionsAtSchool(stuckPaper.id)).length === 1, "once");
+
+  const stuckToo = await makePaper(`Browser paper stuck two ${stamp}`);
+  await stuckTab.goto(`${BASE}/student/submit/${stuckToo.id}`);
+  await stuckTab.waitForTestId("text-cannot-save");
+  check(!(await stuckTab.exists("text-saved-offline")), "and the child is told this phone cannot save it, never that it is saved");
+
+  // =======================================================================
   section("A shared phone");
   // =======================================================================
 

@@ -206,6 +206,11 @@ export class Page {
     await this.waitForLoad();
   }
 
+  /** Run some JavaScript at the start of every page this tab opens from now on. */
+  async beforeEveryPage(code: string): Promise<void> {
+    await this.send("Page.addScriptToEvaluateOnNewDocument", { source: code });
+  }
+
   async reload(): Promise<void> {
     await this.send("Page.reload", {});
     await this.waitForLoad();

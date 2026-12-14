@@ -173,10 +173,15 @@ function HomeworkPage({ id }: { id: string }) {
   // the id of the submission being changed. null until they are first filled.
   const filledFor = useRef<string | null>(null);
 
+  // Until the phone has been read the boxes cannot be filled, so they are locked:
+  // anything typed first would be wiped when they were. Normally this is too
+  // quick to see. If the phone's storage is stuck it is five seconds at most.
+  const stillReading = savedPaper === undefined || !outboxLoaded;
+
   useEffect(() => {
     // Wait until the phone has been read, or blank boxes would appear first and
     // then be mistaken for what the child wrote.
-    if (!assignment || savedPaper === undefined || !outboxLoaded) return;
+    if (!assignment || stillReading) return;
     const questionIds = assignment.questions.map((q) => q.id);
     const fillFor = existingSubmission ? `submission:${existingSubmission.id}` : "new";
     // The paper can load again at any moment — the signal coming back is enough.
@@ -188,7 +193,7 @@ function HomeworkPage({ id }: { id: string }) {
         : answersToShow(questionIds, typedNow, waitingItem?.answers, savedPaper?.draft),
     });
     filledFor.current = fillFor;
-  }, [assignment, existingSubmission, savedPaper, outboxLoaded, waitingItem, form]);
+  }, [assignment, existingSubmission, savedPaper, stillReading, waitingItem, form]);
 
   // --- Keeping this homework on the phone ---
 
@@ -621,7 +626,7 @@ function HomeworkPage({ id }: { id: string }) {
             <Form {...form}>
               <form onSubmit={form.handleSubmit(onSubmit)}>
                 {/* Handed in and waiting to be sent: to be read, not changed. */}
-                <fieldset disabled={isWaiting} className="space-y-6 min-w-0">
+                <fieldset disabled={isWaiting || stillReading} className="space-y-6 min-w-0">
                 {assignment.questions.map((question, index) => (
                   <Card key={question.id}>
                     <CardHeader>
@@ -885,7 +890,7 @@ function HomeworkPage({ id }: { id: string }) {
                   type="submit"
                   className="w-full"
                   size="lg"
-                  disabled={isLoading || isWaiting || lockedByTeacherMark || (cannotReachSchool && isEditing)}
+                  disabled={isLoading || isWaiting || stillReading || lockedByTeacherMark || (cannotReachSchool && isEditing)}
                   data-testid="button-submit"
                 >
                   {isLoading ? (
