@@ -1271,7 +1271,7 @@ export const en = {
     linkedNote: "This account is linked to one pupil, and shows only their information.",
     thisWeek: "This week",
     lastWeek: "Last week",
-    nothingMarkedThisWeek: "No work has been marked for this week yet.",
+    nothingMarkedThisWeek: "No work from the week has been marked yet.",
     tapAnyPiece: "Tap any piece to see each question, your child's answer and the right answer.",
   },
 

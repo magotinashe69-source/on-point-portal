@@ -59,6 +59,7 @@ export default function ParentDashboard() {
     refetch: refetchReport,
   } = useQuery<{ success: boolean; report: WeeklyReport }>({
     queryKey: ["/api/parent/weekly-report", { week }],
+    staleTime: 0, // marks change during the day; the app caches for good by default
     enabled: !!parent,
   });
 

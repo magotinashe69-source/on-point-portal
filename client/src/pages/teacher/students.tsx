@@ -283,6 +283,7 @@ export default function StudentManagement() {
     message: string;
   }>({
     queryKey: [`/api/students/${reportForStudent?.id}/weekly-report/whatsapp`, { week: reportWeek }],
+    staleTime: 0, // read again each time, so an old message is never sent out
     enabled: !!reportForStudent,
   });
 

@@ -1184,7 +1184,7 @@ export const pt: Translation = {
     linkedNote: "Esta conta está ligada a um único aluno e mostra apenas a informação dele.",
     thisWeek: "Esta semana",
     lastWeek: "Semana passada",
-    nothingMarkedThisWeek: "Ainda não foi corrigido nenhum trabalho desta semana.",
+    nothingMarkedThisWeek: "Ainda não foi corrigido nenhum trabalho da semana.",
     tapAnyPiece: "Toque em qualquer trabalho para ver cada pergunta, a resposta do seu educando e a resposta correta.",
   },
 
@@ -1353,7 +1353,7 @@ export const pt: Translation = {
     classLabel: "Turma",
     week: "Semana",
 
-    thisWeek: "Esta semana",
+    thisWeek: "A semana",
     daysActive: "Dias com trabalhos de casa feitos",
     daysActiveNote:
       '"Dias com trabalhos de casa feitos" conta os dias em que o seu educando entregou trabalho. Não é um registo de presenças na escola.',
@@ -1378,33 +1378,35 @@ export const pt: Translation = {
     practice: {
       MATHS: "Passem 10 minutos por dia juntos com a tabuada ou contas simples.",
       ENGLISH: "Leiam juntos 10 minutos por dia e pergunte do que tratava a história.",
-      SCIENCE: "Peça ao seu educando que explique uma coisa que aprendeu em Ciências esta semana.",
+      SCIENCE: "Peça ao seu educando que explique uma coisa que aprendeu em Ciências.",
       PHYSICS: "Peça ao seu educando que reveja uma fórmula de Física e o que significa cada letra.",
-      CHEMISTRY: "Peça ao seu educando que reveja as palavras de Química da semana e o que significam.",
-      BIOLOGY: "Peça ao seu educando que desenhe e legende um esquema da Biologia desta semana.",
+      CHEMISTRY: "Peça ao seu educando que reveja as palavras mais recentes de Química e o que significam.",
+      BIOLOGY: "Peça ao seu educando que desenhe e legende um esquema do tema mais recente de Biologia.",
       ECONOMICS: "Peça ao seu educando que explique uma ideia de Economia com um exemplo de casa.",
       BUSINESS_STUDIES: "Peça ao seu educando que explique uma ideia de Estudos Empresariais com o exemplo de uma loja do bairro.",
-      GEOGRAPHY: "Vejam um mapa juntos e pergunte ao seu educando sobre o tema de Geografia desta semana.",
+      GEOGRAPHY: "Vejam um mapa juntos e pergunte ao seu educando sobre o tema mais recente de Geografia.",
       COMPUTER_SCIENCE: "Peça ao seu educando que explique, passo a passo, uma coisa que aprendeu em Informática.",
-      HISTORY: "Peça ao seu educando que lhe conte, por ordem, a história do tema de História desta semana.",
-      ACCOUNTING: "Peça ao seu educando que refaça um exercício de Contabilidade desta semana.",
+      HISTORY: "Peça ao seu educando que lhe conte, por ordem, a história do tema mais recente de História.",
+      ACCOUNTING: "Peça ao seu educando que refaça um exercício recente de Contabilidade.",
     },
     practiceAnySubject: (subject: string) =>
-      `Peça ao seu educando que reveja consigo, durante 10 minutos, o trabalho de ${subject} desta semana.`,
+      `Peça ao seu educando que reveja consigo, durante 10 minutos, o trabalho mais recente de ${subject}.`,
     practiceKeepGoing: "Mantenham o bom hábito: um pouco de trabalho de casa todos os dias, à mesma hora.",
-    practiceHandIn: "Ajude o seu educando a entregar os trabalhos de casa desta semana, para que o professor os possa corrigir.",
+    practiceHandIn: "Ajude o seu educando a entregar os trabalhos de casa em falta, para que o professor os possa corrigir.",
+    practiceWaiting: "Os trabalhos de casa foram entregues e aguardam correção. Peça ao seu educando que lhe conte do que tratavam.",
+    practiceNothingSet: "Não há trabalhos de casa para entregar. Ler juntos 10 minutos por dia ajuda a manter o hábito.",
 
     messageForParents: "Mensagem para os encarregados de educação",
     closingAllDone:
-      "Todos os trabalhos de casa marcados esta semana foram entregues. Obrigado por apoiar o seu educando em casa — nota-se.",
+      "Todos os trabalhos de casa da semana foram entregues. Obrigado por apoiar o seu educando em casa — nota-se.",
     closingSomeMissing: (n: number) =>
       n === 1
-        ? "1 trabalho de casa marcado esta semana não foi entregue. Ajude o seu educando a pôr-se em dia para não ficar para trás."
-        : `${n} trabalhos de casa marcados esta semana não foram entregues. Ajude o seu educando a pôr-se em dia para não ficar para trás.`,
+        ? "1 trabalho de casa da semana não foi entregue. Ajude o seu educando a pôr-se em dia para não ficar para trás."
+        : `${n} trabalhos de casa da semana não foram entregues. Ajude o seu educando a pôr-se em dia para não ficar para trás.`,
     closingNoneDone:
-      "Não foi entregue nenhum trabalho de casa esta semana. Fale com o seu educando e contacte-nos se houver alguma dificuldade — preferimos ajudar cedo.",
+      "Não foi entregue nenhum dos trabalhos de casa da semana. Fale com o seu educando e contacte-nos se houver alguma dificuldade — preferimos ajudar cedo.",
     closingNoHomeworkSet:
-      "Não foi marcado nenhum trabalho de casa para o seu educando esta semana, por isso não há nada em falta.",
+      "O seu educando não tinha trabalhos de casa para entregar na semana, por isso não há nada em falta.",
 
     signOff: "— On Point Education Centre",
   },

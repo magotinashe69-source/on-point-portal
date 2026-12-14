@@ -66,6 +66,7 @@ class Session {
   }
   get(p: string) { return this.request("GET", p); }
   post(p: string, b?: unknown) { return this.request("POST", p, b ?? {}); }
+  put(p: string, b?: unknown) { return this.request("PUT", p, b ?? {}); }
 }
 
 /** A made-up report, for the checks that need no server. */
@@ -120,11 +121,36 @@ async function main() {
     "with a weakest subject named, its own sentence is picked", JSON.stringify(weakest));
   check(practiceText(weakest) === REPORT_TEXT.practice.ENGLISH, "the English sentence", practiceText(weakest));
 
-  const oneSubject = practiceFor(fakeReport({ needsAttention: null }));
-  check(oneSubject.kind === "keepGoing", "marked work but no weakest (one subject): the general line", JSON.stringify(oneSubject));
+  const ALL_IN = { due: 3, completed: 3 };
+  const oneSubject = practiceFor(fakeReport({ needsAttention: null, homework: ALL_IN }));
+  check(oneSubject.kind === "keepGoing", "one subject, done well, nothing missing: praise", JSON.stringify(oneSubject));
+  const oneMissing = practiceFor(fakeReport({ needsAttention: null }));
+  check(oneMissing.kind === "handIn", "one subject done well but a piece missing: hand it in, not praise", JSON.stringify(oneMissing));
+  const lone = (averagePercent: number, homework = ALL_IN) => practiceFor(fakeReport({
+    averagePercent, strongest: { subject: "MATHS", averagePercent, marked: 1 }, needsAttention: null, homework,
+  }));
+  for (const [got, what] of [
+    [lone(20, { due: 5, completed: 1 }), "20% with four pieces missing"],
+    [lone(49), "49% with nothing missing"],
+  ] as const) {
+    check(got.kind === "subject" && got.subject === "MATHS", `one subject at ${what}: its own sentence, not praise`, JSON.stringify(got));
+  }
+  check(lone(50).kind === "keepGoing", "exactly 50% with nothing missing is praise", JSON.stringify(lone(50)));
 
-  const nothing = practiceFor(fakeReport({ averagePercent: null, strongest: null, needsAttention: null }));
-  check(nothing.kind === "handIn", "nothing marked: hand the homework in", JSON.stringify(nothing));
+  const UNMARKED = { averagePercent: null, strongest: null, needsAttention: null };
+  const nothing = practiceFor(fakeReport(UNMARKED));
+  check(nothing.kind === "handIn", "nothing marked and a piece missing: hand the homework in", JSON.stringify(nothing));
+  const waiting = fakeReport({ ...UNMARKED, homework: ALL_IN });
+  check(practiceFor(waiting).kind === "waiting", "all handed in but not marked yet: waiting, never 'hand it in'", JSON.stringify(practiceFor(waiting)));
+  check(!buildWhatsAppReport(waiting).includes(REPORT_TEXT.practiceHandIn), "and WhatsApp does not say to hand it in either");
+  const noneSet = practiceFor(fakeReport({ ...UNMARKED, homework: { due: 0, completed: 0 } }));
+  check(noneSet.kind === "nothingSet", "no homework set: says so", JSON.stringify(noneSet));
+
+  // The same words are shown for last week, so none may name "this week".
+  const allWords = (words: object): string => Object.values(words).map((v) =>
+    typeof v === "string" ? v : typeof v === "function" ? `${v(1)} ${v(2)}` : allWords(v)).join(" ");
+  check(!/this week/i.test(allWords(REPORT_TEXT)), "no English report line says 'this week'");
+  check(!/(esta|desta|nesta) semana/i.test(allWords(pt.report)), "and no Portuguese one does");
 
   const drama = practiceText({ kind: "subject", subject: "DRAMA" });
   check(drama.includes("Drama") && !drama.includes("DRAMA"),
@@ -320,8 +346,10 @@ async function main() {
   check(lastWeek.status === 200 && !!lw, "the Last week view loads", `${lastWeek.status}`);
   check(lw?.averagePercent === 60 && lw.trend === null && lw.previousWeekAveragePercent === null,
     "last week: 60%, with nothing the week before it to compare", JSON.stringify(lw && { a: lw.averagePercent, t: lw.trend }));
-  check(!!lw && practiceFor(lw).kind === "keepGoing",
-    "one subject marked, so no weakest and the general practice line", JSON.stringify(lw && practiceFor(lw)));
+  // The real database may hold Stage 5 homework from last week she never did.
+  const praiseOrHandIn = (x: WeeklyReport) => x.homework.completed < x.homework.due ? "handIn" : "keepGoing";
+  check(!!lw && lw.needsAttention === null && practiceFor(lw).kind === praiseOrHandIn(lw),
+    "one subject marked, so no weakest and a general practice line", JSON.stringify(lw && practiceFor(lw)));
 
   // =======================================================================
   section("Nyasha's week: one subject, nothing the week before");
@@ -332,12 +360,50 @@ async function main() {
   check(ny.status === 200 && !!n, "Nyasha's parent's report loads", `${ny.status}`);
   check(n?.averagePercent === 70 && n.previousWeekAveragePercent === null && n.trend === null,
     "70%, and no comparison rather than a rise from nothing", JSON.stringify(n && { a: n.averagePercent, t: n.trend }));
-  check(n?.needsAttention === null && !!n && practiceFor(n).kind === "keepGoing",
+  check(n?.needsAttention === null && !!n && practiceFor(n).kind === praiseOrHandIn(n),
     "one subject: no weakest named, the general line");
   const nyLast = await nyashaParent.session.get(`${REPORT}?week=last`);
   const nl: WeeklyReport | undefined = nyLast.body?.report;
-  check(nyLast.status === 200 && nl?.averagePercent === null && practiceFor(nl).kind === "handIn",
-    "last week nothing was marked: no average, and 'hand the homework in'", JSON.stringify(nl && nl.averagePercent));
+  check(nyLast.status === 200 && nl?.averagePercent === null && practiceFor(nl).kind === (nl.homework.due === 0 ? "nothingSet" : "handIn"),
+    "last week she handed nothing in: no average, and no praise", JSON.stringify(nl && practiceFor(nl)));
+
+  // =======================================================================
+  section("\"Try Again\" on last week's work stays in last week");
+  // =======================================================================
+
+  const themba = await makePupil("Themba", "Stage 5");
+  const thembaParent = await makeParent("Themba", themba);
+  // Last week: auto-marked Maths 0/10 and Science 9/10 = 45%. This week: English 6/10.
+  const auto = await storage.createAssignment({
+    subject: "MATHS", form: "Stage 5", title: `Weekly report check retry ${stamp}`, instructions: "Made-up homework.",
+    questions: [{ id: "q1", type: "true_false", questionText: "Made up: 2 + 2 = 4", maxScore: 10, correctBool: true }],
+    dueDate: weekBeforeThursday, totalMarks: 10, createdById: chipo.id,
+  } as any);
+  onCleanup(`paper ${auto.id}`, () => storage.deleteAssignment(auto.id));
+  await handInAndMark(themba, auto, 0, lastWeekTime);
+  await handInAndMark(themba, await makePaper("Stage 5", "SCIENCE", weekBeforeThursday), 9, lastWeekTime);
+  await handInAndMark(themba, await makePaper("Stage 5", "ENGLISH", today), 6);
+  const thembaReads = async (q = ""): Promise<WeeklyReport | undefined> =>
+    (await thembaParent.session.get(REPORT + q)).body?.report;
+
+  const before = await thembaReads();
+  check(before?.averagePercent === 60 && before.previousWeekAveragePercent === 45 && before.trend === "up",
+    "before the retry: 60%, up from 45%", JSON.stringify(before && [before.averagePercent, before.previousWeekAveragePercent]));
+  const [autoSub] = await storage.getSubmissions({ assignmentId: auto.id, studentId: themba.id });
+  for (const [go, answerText] of [["first", "true"], ["second", "true"]] as const) {
+    const retry = await themba.session.put(`/api/submissions/${autoSub.id}`, { answers: [{ questionId: "q1", answerText }] });
+    check(retry.status === 200 && retry.body?.mark?.totalScore === 10, `the ${go} retry is marked 10/10`, `${retry.status} ${retry.body?.mark?.totalScore}`);
+  }
+  const [retried] = await storage.getSubmissions({ assignmentId: auto.id, studentId: themba.id });
+  check(retried.firstSubmittedAt?.getTime() === autoSub.submittedAt.getTime() && retried.submittedAt > autoSub.submittedAt,
+    "two retries later the first hand-in time is still kept", String(retried.firstSubmittedAt));
+  const after = await thembaReads();
+  check(after?.averagePercent === 60 && after.strongest?.subject === "ENGLISH" && after.needsAttention === null,
+    "this week is still only this week's English, 60%", JSON.stringify(after && [after.averagePercent, after.strongest]));
+  check(after?.previousWeekAveragePercent === 95, "and the week before has both pieces, with the better mark: 95%", String(after?.previousWeekAveragePercent));
+  const afterLast = await thembaReads("?week=last");
+  check(afterLast?.averagePercent === 95 && afterLast.daysActive === 1,
+    "the Last week view agrees, and still counts the day it was done", JSON.stringify(afterLast && [afterLast.averagePercent, afterLast.daysActive]));
 
   // =======================================================================
   section("A parent can never read another child's report");
@@ -370,10 +436,12 @@ async function main() {
   const teacherReport_ = (who: { session: Session }, pupil: { id: number }) =>
     who.session.get(`/api/students/${pupil.id}/weekly-report`);
 
+  // Read again now: Themba's papers have added to Stage 5's homework since.
+  const parentNow = await tariroParent.session.get(REPORT);
   const chipoTariro = await teacherReport_(chipo, tariro);
   check(chipoTariro.status === 200 && chipoTariro.body?.report?.child?.id === tariro.id,
     "Chipo (Stage 5) reads Tariro's report", String(chipoTariro.status));
-  check(JSON.stringify(chipoTariro.body?.report) === JSON.stringify(r),
+  check(JSON.stringify(chipoTariro.body?.report) === JSON.stringify(parentNow.body?.report),
     "and it is exactly the report Tariro's parent was sent, figure for figure");
   const chipoNyasha = await teacherReport_(chipo, nyasha);
   check(chipoNyasha.status === 404 && chipoNyasha.body?.code === "studentNotFound" && !chipoNyasha.text.includes(nyasha.fullName),

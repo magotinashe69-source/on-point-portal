@@ -290,11 +290,21 @@ AI, no new table.
   "last week", because on the Last week view the comparison is a week earlier.
 - **Something to practise.** `practiceFor()` picks one of a fixed set of
   sentences: the weakest subject's own (one per subject in `REPORT_TEXT.practice`,
-  both languages), a general "keep it up" line when work was marked but there is
-  no weakest (one subject), or "hand the homework in" when nothing was marked.
+  both languages; also used for a lone subject under `PRACTICE_BELOW`, 50%),
+  "hand it in" when a piece is missing, "keep it up" only when one subject went
+  well and nothing is missing, "waiting to be marked" when everything is in but
+  unmarked, or "nothing to hand in" when none was set. No line says "this week":
+  the same words are shown for last week, which is what WhatsApp opens on.
   A subject with no sentence of its own gets a general one with its name in it.
   Only the kind and the subject code are decided by the figures; the screen
   picks the words, so a family reads it in their language.
+
+**A retry stays in its own week.** "Try Again" overwrites `submitted_at`, so
+`updateSubmission()` first copies the old time into
+`submissions.first_submitted_at` (nullable, added at start-up; null means handed
+in once). The report puts a piece in the week it was FIRST handed in, with its
+latest mark, so improving last week's work raises last week and never moves the
+mark into this one. Work retried before this column existed keeps its retry date.
 
 Both lines are in the WhatsApp message too, so the message and the screen
 never tell a family different things.
@@ -339,7 +349,8 @@ not with `?studentId=`, not through the teacher addresses, and Nyasha's name is
 in nothing they are sent. Chipo reads Tariro and gets 404 for Nyasha (the same
 answer as for a pupil who does not exist), Farai the opposite, Gamma nobody,
 Rudo both, and the parent's and the teacher's reports are compared with each
-other figure for figure. Pupils and signed-out callers get nothing. 87 checks.
+other figure for figure. Pupils and signed-out callers get nothing. Themba retries last week's Maths
+twice, and the mark stays in last week. 105 checks.
 
 ### What a parent sees
 

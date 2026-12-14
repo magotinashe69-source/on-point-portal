@@ -40,6 +40,15 @@ export function dueDateFor(assignment: Assignment, studentId: number): string {
   return extension?.newDueDate || assignment.dueDate;
 }
 
+/**
+ * When this work was FIRST handed in. "Try Again" moves `submittedAt` to now,
+ * so without this a retry on Tuesday would carry last week's mark into this
+ * week and leave last week short.
+ */
+function firstHandedIn(submission: Submission): Date {
+  return submission.firstSubmittedAt ?? submission.submittedAt;
+}
+
 /** Total scored / total available, as a whole percentage. Null when nothing counts. */
 export function percentage(scored: number, available: number): number | null {
   if (available <= 0) return null;
@@ -63,13 +72,19 @@ export async function buildWeeklyReport(
   // is no "submissions between two dates" query, and a single pupil's history
   // is small, so filtering here is simpler than a new storage method.
   const allSubmissions = await storage.getSubmissions({ studentId: student.id });
+  // A piece belongs to the week it was first handed in, with its latest mark.
   const weekSubmissions = allSubmissions.filter(s =>
-    isWithin(catDay(s.submittedAt), week.start, week.end),
+    isWithin(catDay(firstHandedIn(s)), week.start, week.end),
   );
 
   // --- Days active on homework ---
   // Distinct days, so three pieces handed in on Monday still count as one day.
-  const activeDays = new Set(weekSubmissions.map(s => catDay(s.submittedAt)));
+  // Trying an old piece again is work too, so that day counts as well.
+  const activeDays = new Set(
+    allSubmissions
+      .flatMap(s => [catDay(firstHandedIn(s)), catDay(s.submittedAt)])
+      .filter(day => isWithin(day, week.start, week.end)),
+  );
 
   // --- Homework set and handed in ---
   // The child's assignments: their class's work plus anything aimed at them
@@ -96,7 +111,7 @@ export async function buildWeeklyReport(
   // Worked out exactly the same way, so the two figures can be compared.
   const weekBefore = weekWindow(today, weekOffset + 1);
   const weekBeforeSubmissions = allSubmissions.filter(s =>
-    isWithin(catDay(s.submittedAt), weekBefore.start, weekBefore.end),
+    isWithin(catDay(firstHandedIn(s)), weekBefore.start, weekBefore.end),
   );
   const before = await markedTotals(weekBeforeSubmissions, assignmentById);
   const previousWeekAveragePercent = percentage(before.scored, before.available);

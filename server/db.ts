@@ -267,6 +267,9 @@ const TEACHERS_ADDED_COLUMNS: { name: string; type: string }[] = [
 const SUBMISSIONS_ADDED_COLUMNS: { name: string; type: string }[] = [
   { name: "client_submission_id", type: "TEXT" },
   { name: "received_at", type: "TIMESTAMP" },
+  // Filled in the first time work is handed in AGAIN. Null for everything else,
+  // including every row already here, and null reads as "submitted_at".
+  { name: "first_submitted_at", type: "TIMESTAMP" },
 ];
 
 // Filled in below depending on which database we use.

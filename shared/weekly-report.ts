@@ -77,11 +77,14 @@ export function trendFrom(thisWeek: number | null, weekBefore: number | null): T
  * Which ready-made practice line the report shows. No AI: one of a short,
  * fixed set of sentences, picked from the figures.
  *
- * - "subject"   — a weakest subject was named, so its own sentence.
- * - "keepGoing" — work was marked but there is no weakest to name (only one
- *                 subject), so a general encouragement.
- * - "handIn"    — nothing was marked, so the only useful advice is to hand
- *                 the homework in.
+ * - "subject"    — a weakest subject was named, or the only subject marked
+ *                  went badly, so that subject's own sentence.
+ * - "handIn"     — homework is still missing.
+ * - "keepGoing"  — one subject marked, it went well enough and nothing is
+ *                  missing. Praise is only for a week that earned it.
+ * - "waiting"    — everything is handed in and the teacher has not marked it
+ *                  yet. The child has done their part, so never "hand it in".
+ * - "nothingSet" — no homework was set, so there is nothing to hand in.
  *
  * Only the KIND and the subject code travel; the screen and the message pick
  * the words, so a parent reads it in their own language.
@@ -89,12 +92,25 @@ export function trendFrom(thisWeek: number | null, weekBefore: number | null): T
 export type Practice =
   | { kind: "subject"; subject: string }
   | { kind: "keepGoing" }
-  | { kind: "handIn" };
+  | { kind: "handIn" }
+  | { kind: "waiting" }
+  | { kind: "nothingSet" };
 
-export function practiceFor(report: Pick<WeeklyReport, "averagePercent" | "needsAttention">): Practice {
-  if (report.needsAttention) return { kind: "subject", subject: report.needsAttention.subject };
-  if (report.averagePercent !== null) return { kind: "keepGoing" };
-  return { kind: "handIn" };
+/** Below this average, a lone subject gets its practice tip rather than praise. */
+export const PRACTICE_BELOW = 50;
+
+export function practiceFor(
+  report: Pick<WeeklyReport, "averagePercent" | "strongest" | "needsAttention" | "homework">,
+): Practice {
+  const { averagePercent, strongest, needsAttention, homework } = report;
+  if (needsAttention) return { kind: "subject", subject: needsAttention.subject };
+  // With one subject marked, `strongest` is that subject, however it went.
+  if (strongest && strongest.averagePercent < PRACTICE_BELOW) {
+    return { kind: "subject", subject: strongest.subject };
+  }
+  if (homework.completed < homework.due) return { kind: "handIn" };
+  if (averagePercent !== null) return { kind: "keepGoing" };
+  return homework.due === 0 ? { kind: "nothingSet" } : { kind: "waiting" };
 }
 
 /** The words for a trend, e.g. "Up from 60% the week before". */
@@ -121,6 +137,8 @@ export function practiceText(
 ): string {
   if (practice.kind === "handIn") return text.practiceHandIn;
   if (practice.kind === "keepGoing") return text.practiceKeepGoing;
+  if (practice.kind === "waiting") return text.practiceWaiting;
+  if (practice.kind === "nothingSet") return text.practiceNothingSet;
   const own = text.practice[practice.subject];
   return own ?? text.practiceAnySubject(nameOf(practice.subject));
 }
@@ -136,6 +154,8 @@ type TrendWords = {
 type PracticeWords = {
   practiceHandIn: string;
   practiceKeepGoing: string;
+  practiceWaiting: string;
+  practiceNothingSet: string;
   practice: Record<string, string>;
   practiceAnySubject: (subject: string) => string;
 };
@@ -317,7 +337,8 @@ export const REPORT_TEXT = {
   classLabel: "Class",
   week: "Week",
 
-  thisWeek: "This week",
+  // The heading over the figures. The dates are on the line above it.
+  thisWeek: "The week",
   // Deliberately not "days attended": the portal has no attendance register,
   // and this counts days the child worked on homework.
   daysActive: "Days active on homework",
@@ -344,37 +365,40 @@ export const REPORT_TEXT = {
 
   // One ready-made practice line. A sentence per subject, keyed by the code
   // the database stores. Short, practical, and something a parent can do at
-  // home without being a teacher.
+  // home without being a teacher. None of them says "this week": the same
+  // sentences are shown on the Last week view, which WhatsApp opens on.
   practiceTitle: "Something to practise",
   practice: {
     MATHS: "Spend 10 minutes a day on times tables or simple sums together.",
     ENGLISH: "Read together for 10 minutes a day and ask what the story was about.",
-    SCIENCE: "Ask your child to explain one thing they learnt in Science this week.",
+    SCIENCE: "Ask your child to explain one thing they learnt in Science.",
     PHYSICS: "Ask your child to go over one Physics formula and what each letter means.",
-    CHEMISTRY: "Ask your child to go over the week's Chemistry words and what they mean.",
-    BIOLOGY: "Ask your child to draw and label one diagram from this week's Biology.",
+    CHEMISTRY: "Ask your child to go over the latest Chemistry words and what they mean.",
+    BIOLOGY: "Ask your child to draw and label one diagram from the latest Biology topic.",
     ECONOMICS: "Ask your child to explain one Economics idea using an example from home.",
     BUSINESS_STUDIES: "Ask your child to explain one Business Studies idea using a local shop as an example.",
-    GEOGRAPHY: "Look at a map together and ask your child about this week's Geography topic.",
+    GEOGRAPHY: "Look at a map together and ask your child about the latest Geography topic.",
     COMPUTER_SCIENCE: "Ask your child to explain, step by step, one thing they learnt in Computer Science.",
-    HISTORY: "Ask your child to tell you the story of this week's History topic in order.",
-    ACCOUNTING: "Ask your child to go over one Accounting exercise from this week again.",
+    HISTORY: "Ask your child to tell you the story of the latest History topic in order.",
+    ACCOUNTING: "Ask your child to go over one recent Accounting exercise again.",
   } as Record<string, string>,
   // A subject added later, before anyone has written its own sentence.
   practiceAnySubject: (subject: string) =>
-    `Ask your child to go over this week's ${subject} work with you for 10 minutes.`,
+    `Ask your child to go over the latest ${subject} work with you for 10 minutes.`,
   practiceKeepGoing: "Keep up the good habit: a little homework every day, at the same time.",
-  practiceHandIn: "Help your child hand in this week's homework, so the teacher can mark it.",
+  practiceHandIn: "Help your child hand in the homework still to be done, so the teacher can mark it.",
+  practiceWaiting: "The homework is handed in and waiting to be marked. Ask your child to tell you what it was about.",
+  practiceNothingSet: "There is no homework to hand in. Reading together for 10 minutes a day keeps the habit going.",
 
   messageForParents: "Message for parents",
   closingAllDone:
-    "All homework set this week was handed in. Thank you for supporting your child at home — it shows.",
+    "All the homework for the week was handed in. Thank you for supporting your child at home — it shows.",
   closingSomeMissing: (n: number) =>
-    `${n} ${n === 1 ? "piece" : "pieces"} of homework set this week ${n === 1 ? "was" : "were"} not handed in. Please help your child catch up so they do not fall behind.`,
+    `${n} ${n === 1 ? "piece" : "pieces"} of homework for the week ${n === 1 ? "was" : "were"} not handed in. Please help your child catch up so they do not fall behind.`,
   closingNoneDone:
-    "No homework was handed in this week. Please talk to your child and contact us if anything is making it difficult — we would rather help early.",
+    "None of the homework for the week was handed in. Please talk to your child and contact us if anything is making it difficult — we would rather help early.",
   closingNoHomeworkSet:
-    "No homework was set for your child this week, so there is nothing outstanding.",
+    "No homework was due for your child in the week, so there is nothing outstanding.",
 
   signOff: "— On Point Education Centre",
 };

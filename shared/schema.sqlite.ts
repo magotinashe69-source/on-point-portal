@@ -130,6 +130,8 @@ export const submissions = sqliteTable("submissions", {
   // Offline hand-in — see the PostgreSQL schema for why these two exist.
   clientSubmissionId: text("client_submission_id"),
   receivedAt: timestamp("received_at"),
+  // First hand-in, set on a retry — see the PostgreSQL schema.
+  firstSubmittedAt: timestamp("first_submitted_at"),
 });
 
 // --- Marks ---
@@ -445,7 +447,8 @@ CREATE TABLE IF NOT EXISTS submissions (
   late_days INTEGER NOT NULL DEFAULT 0,
   ai_analysis TEXT,
   client_submission_id TEXT,
-  received_at INTEGER
+  received_at INTEGER,
+  first_submitted_at INTEGER
 );
 
 -- NOTE: the unique index on client_submission_id is NOT here. It is created in

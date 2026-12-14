@@ -40,13 +40,21 @@ export default function TeacherWeeklyReports() {
     if (!teacher) setLocation("/teacher/login");
   }, [teacher, setLocation]);
 
+  // The app caches everything for good by default. Here that would show old
+  // figures after marking, and old classes after a change on the Staff screen.
+  // staleTime 0 (not refetchOnMount) because it also covers going back to a
+  // pupil already looked at, which changes the key without a new mount.
   const pupilsQuery = useQuery<PupilsReply>({
     queryKey: ["/api/weekly-reports/pupils"],
+    staleTime: 0,
+    refetchOnWindowFocus: true,
     enabled: !!teacher,
   });
 
   const reportQuery = useQuery<{ success: boolean; report: WeeklyReport }>({
     queryKey: [`/api/students/${pupil?.id}/weekly-report`, { week }],
+    staleTime: 0,
+    refetchOnWindowFocus: true,
     enabled: !!teacher && !!pupil,
   });
 

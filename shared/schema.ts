@@ -277,6 +277,11 @@ export const submissions = pgTable("submissions", {
   // the CHILD finished, so the two together say "done Monday, arrived
   // Wednesday" rather than pretending the work is late.
   receivedAt: timestamp("received_at"),
+  // When this work was FIRST handed in, filled in only once it has been handed
+  // in again: "Try Again" moves `submittedAt` to now, and the weekly report
+  // needs the week the work belongs to. Null means it was handed in once, so
+  // `submittedAt` is the first time.
+  firstSubmittedAt: timestamp("first_submitted_at"),
 });
 
 export const submissionsRelations = relations(submissions, ({ one }) => ({
@@ -290,7 +295,7 @@ export const submissionsRelations = relations(submissions, ({ one }) => ({
   }),
 }));
 
-export const insertSubmissionSchema = createInsertSchema(submissions).omit({ id: true, submittedAt: true, status: true, lateDays: true, aiAnalysis: true });
+export const insertSubmissionSchema = createInsertSchema(submissions).omit({ id: true, submittedAt: true, firstSubmittedAt: true, status: true, lateDays: true, aiAnalysis: true });
 export type Submission = typeof submissions.$inferSelect;
 export type InsertSubmission = z.infer<typeof insertSubmissionSchema>;
 

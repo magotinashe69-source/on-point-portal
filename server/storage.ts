@@ -1,4 +1,4 @@
-import { eq, and, inArray, or, isNull, desc, gte, lte } from "drizzle-orm";
+import { eq, and, inArray, or, isNull, desc, gte, lte, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { hashPassword } from "./passwords";
 
@@ -597,6 +597,9 @@ export class DatabaseStorage implements IStorage {
     const [updated] = await db.update(submissions)
       .set({ 
         answers: data.answers as any,
+        // Keep the first hand-in time before it is overwritten. Both columns
+        // are read as they were BEFORE this update, and once set it stays.
+        firstSubmittedAt: sql`COALESCE(${submissions.firstSubmittedAt}, ${submissions.submittedAt})`,
         submittedAt: new Date(),
         lateDays: 0,
       })
