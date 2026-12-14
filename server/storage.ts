@@ -144,8 +144,8 @@ export interface IStorage {
   getOnlineLessonsForClasses(classes: string[]): Promise<OnlineLesson[]>;
   getScheduledOnlineLessonsForDay(form: string, lessonDate: string): Promise<OnlineLesson[]>;
   createOnlineLesson(lesson: InsertOnlineLesson): Promise<OnlineLesson>;
-  updateOnlineLesson(id: number, details: OnlineLessonDetails): Promise<OnlineLesson | undefined>;
-  setOnlineLessonNotes(id: number, notesLink: string | null): Promise<OnlineLesson | undefined>;
+  updateOnlineLesson(id: number, details: OnlineLessonDetails, classes: string[]): Promise<OnlineLesson | undefined>;
+  setOnlineLessonNotes(id: number, notesLink: string | null, classes: string[]): Promise<OnlineLesson | undefined>;
   cancelOnlineLesson(id: number): Promise<OnlineLesson | undefined>;
 
   // Export Logs
@@ -824,11 +824,13 @@ export class DatabaseStorage implements IStorage {
   /**
    * Change the five details of a lesson that is still on the timetable.
    *
-   * Only a SCHEDULED lesson is changed — the condition is in the update itself,
-   * so a lesson cancelled a moment ago cannot be edited back to life by a
-   * request that was already on its way. Returns undefined when nothing changed.
+   * Only a SCHEDULED lesson that is STILL in one of `classes` (the teacher's
+   * own) is changed. Both conditions are in the update itself, so a request
+   * already on its way cannot edit a lesson that was cancelled, or moved to
+   * another teacher's class, a moment ago. Returns undefined when nothing changed.
    */
-  async updateOnlineLesson(id: number, details: OnlineLessonDetails): Promise<OnlineLesson | undefined> {
+  async updateOnlineLesson(id: number, details: OnlineLessonDetails, classes: string[]): Promise<OnlineLesson | undefined> {
+    if (classes.length === 0) return undefined;
     const [updated] = await db
       .update(onlineLessons)
       .set({
@@ -839,7 +841,11 @@ export class DatabaseStorage implements IStorage {
         meetingLink: details.meetingLink,
         updatedAt: new Date(),
       })
-      .where(and(eq(onlineLessons.id, id), eq(onlineLessons.status, "scheduled")))
+      .where(and(
+        eq(onlineLessons.id, id),
+        eq(onlineLessons.status, "scheduled"),
+        inArray(onlineLessons.form, classes),
+      ))
       .returning();
     return updated || undefined;
   }
@@ -847,15 +853,20 @@ export class DatabaseStorage implements IStorage {
   /**
    * Add, change (a link) or remove (null) a lesson's notes.
    *
-   * Only a SCHEDULED lesson is changed, and the condition is in the update
-   * itself — the same rule as updateOnlineLesson(). Returns undefined when
-   * nothing changed, which means the lesson was cancelled.
+   * The same rule as updateOnlineLesson(): only a SCHEDULED lesson that is
+   * STILL in one of `classes`, both checked inside the update itself. Returns
+   * undefined when nothing changed — the lesson was cancelled or moved away.
    */
-  async setOnlineLessonNotes(id: number, notesLink: string | null): Promise<OnlineLesson | undefined> {
+  async setOnlineLessonNotes(id: number, notesLink: string | null, classes: string[]): Promise<OnlineLesson | undefined> {
+    if (classes.length === 0) return undefined;
     const [updated] = await db
       .update(onlineLessons)
       .set({ notesLink, updatedAt: new Date() })
-      .where(and(eq(onlineLessons.id, id), eq(onlineLessons.status, "scheduled")))
+      .where(and(
+        eq(onlineLessons.id, id),
+        eq(onlineLessons.status, "scheduled"),
+        inArray(onlineLessons.form, classes),
+      ))
       .returning();
     return updated || undefined;
   }

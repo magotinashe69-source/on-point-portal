@@ -82,8 +82,9 @@ export const MAX_NOTES_LINK_LENGTH = 500;
 /**
  * The two Google sites a notes link may point at, and the parts of each site
  * that hold a file. Only these parts: the rest of each site includes Google's
- * own "go to another website" address (/url?q=...), which would let any site
- * through, and Google Forms, which can ask pupils for their details.
+ * own "go to another website" address (/url?q=...), which would send a pupil
+ * to any page at all with no .pdf in sight, and Google Forms, which can ask
+ * pupils for their details.
  */
 const NOTES_GOOGLE_PATHS: Record<string, string[]> = {
   // A file (/file/d/...), a folder (/drive/folders/...), or an older share
@@ -105,12 +106,22 @@ const NOTES_GOOGLE_PATHS: Record<string, string[]> = {
  *     fine). Only the path counts, not anything after ? or #, so
  *     ".../notes.pdf?dl=1" is a PDF but ".../view?file=notes.pdf" is not.
  *
+ * What the PDF rule does NOT promise, on purpose (the school chose "any link
+ * ending in .pdf"): it is a check of the LINK, not of the file. Any website is
+ * allowed, and nothing opens the link to see that it really is a PDF — a page
+ * at ".../login.pdf" that is really a sign-in form gets through. Teachers are
+ * trusted with this; a learner only ever sees links from their own class's
+ * teachers.
+ *
  * Read with the URL reader, exactly like cleanMeetingLink() above, so the same
  * tricks fail: a look-alike site, a "name@" in front of the site, http, a
- * script. A PDF on "localhost" or a bare IP address is refused too — those
- * point at somebody's own machine, never at a teacher's notes. So is a site
- * name ending in a dot ("localhost."): a real link never has one, and it is
- * the way round a plain comparison with "localhost".
+ * script. The names "localhost" and "*.localhost", and a bare IP address
+ * written out in the link (127.0.0.1, [::1]), are refused for a PDF too. That
+ * is a check of what is WRITTEN: a normal-looking name that the internet
+ * happens to point at a private address (such as 10.0.0.1.nip.io) is not
+ * caught, because the link is never looked up. A site name ending in a dot
+ * ("localhost.") is refused: a real link never has one, and it is the way
+ * round a plain comparison with "localhost".
  *
  * What comes back is the link as the URL reader wrote it out, so what is
  * stored is exactly what was checked.
@@ -141,7 +152,11 @@ export function cleanNotesLink(raw: unknown): string | null {
   // A Google site: only the parts that hold a file.
   const googlePaths = NOTES_GOOGLE_PATHS[site];
   if (googlePaths) {
-    // The URL reader has already resolved any "/../", so the path is the real one.
+    // The URL reader resolves a plain "/../", but NOT one written in code:
+    // "/file/..%2F..%2Furl" stays as it is and would look like a file. So a
+    // Google path with an encoded "/", "\" or "." in it is refused outright —
+    // a real Drive or Docs link never needs one.
+    if (/%(2f|5c|2e)/i.test(url.pathname)) return null;
     // An entry ending in "/" is the start of a path ("/file/..."); any other
     // entry is a whole path on its own ("/open", and nothing longer).
     const fits = googlePaths.some((p) => (p.endsWith("/") ? url.pathname.startsWith(p) : url.pathname === p));

@@ -3948,6 +3948,19 @@ export async function registerRoutes(
     return lesson;
   }
 
+  /**
+   * A write changed nothing: the lesson was cancelled, or moved out of the
+   * teacher's classes, between the look and the write. Look again and say
+   * which — "cancelled", or "not found" exactly as for another class's lesson.
+   */
+  async function answerUnchangedLesson(res: Response, id: number) {
+    const now = await storage.getOnlineLesson(id);
+    if (now?.status === "cancelled") {
+      return res.status(400).json({ success: false, ...say("onlineLessonCancelled") });
+    }
+    return res.status(404).json({ success: false, ...say("onlineLessonNotFound") });
+  }
+
   // The teacher's classes, and every online lesson in them.
   app.get("/api/online-lessons", async (req, res) => {
     try {
@@ -4002,11 +4015,9 @@ export async function registerRoutes(
       if (!me.classes.includes(checked.lesson.form)) {
         return res.status(403).json({ success: false, ...say("onlineLessonNotYourClass") });
       }
-      const lesson = await storage.updateOnlineLesson(existing.id, checked.lesson);
-      // Nothing changed means it was cancelled between the look and the write.
-      if (!lesson) {
-        return res.status(400).json({ success: false, ...say("onlineLessonCancelled") });
-      }
+      const lesson = await storage.updateOnlineLesson(existing.id, checked.lesson, me.classes);
+      // Nothing changed: cancelled, or moved to another class, since the look.
+      if (!lesson) return answerUnchangedLesson(res, existing.id);
       res.json({ success: true, lesson });
     } catch (error) {
       console.error("Edit online lesson error:", error);
@@ -4040,11 +4051,9 @@ export async function registerRoutes(
         }
       }
 
-      const lesson = await storage.setOnlineLessonNotes(existing.id, notesLink);
-      // Nothing changed means it was cancelled between the look and the write.
-      if (!lesson) {
-        return res.status(400).json({ success: false, ...say("onlineLessonCancelled") });
-      }
+      const lesson = await storage.setOnlineLessonNotes(existing.id, notesLink, me.classes);
+      // Nothing changed: cancelled, or moved to another class, since the look.
+      if (!lesson) return answerUnchangedLesson(res, existing.id);
       res.json({ success: true, lesson });
     } catch (error) {
       console.error("Online lesson notes error:", error);

@@ -134,6 +134,10 @@ async function main() {
     ["https://docs.google.com/forms/d/FAKE/viewform", "a Google Form, which can ask for details"],
     ["https://docs.google.com/document/../url?q=https://evil.example/", "a /../ that really leads to /url"],
     ["https://drive.google.com/openx", "a path that only STARTS like /open"],
+    ["https://drive.google.com/file/..%2F..%2Furl?q=https://evil.example", "an encoded ../ hidden inside a Drive file path"],
+    ["https://docs.google.com/document/..%2furl?q=https://evil.example", "the same in small letters, on Docs"],
+    ["https://drive.google.com/file/%2E%2E/x", "encoded dots in a Drive path"],
+    ["https://docs.google.com/document/d/x%5C..%5Curl", "encoded backslashes in a Docs path"],
     ["https://docs.google.com/", "Google Docs with no document at all"],
     ["https://127.0.0.1/n.pdf", "a PDF on a bare IP address"],
     ["https://[::1]/n.pdf", "a PDF on a bare IPv6 address"],
@@ -374,8 +378,39 @@ async function main() {
     "changing its notes is refused", `${onCancelled.status} ${onCancelled.body?.code}`);
   check((await notesOf(openId)) === DOCS, "and its notes are unchanged");
   const afterCancel = await kuda.session.get(TODAY_ADDRESS);
+  // A failed request has no lessons either, so prove it LOADED before reading
+  // "not there" as a pass (CLAUDE.md: a skipped check looks like a passed one).
+  check(afterCancel.status === 200 && Array.isArray(afterCancel.body?.lessons),
+    "Kuda's list loads after the cancel", `${afterCancel.status} — the check below would pass on nothing`);
   check(!(afterCancel.body?.lessons ?? []).some((l: any) => l.id === openId) && !afterCancel.text.includes(DOCS),
     "and it is gone from Kuda's card, notes and all");
+
+  // =======================================================================
+  section("A lesson moved to another class between the look and the write");
+  // =======================================================================
+  // Two teachers at once can't be timed over HTTP, so this asks the database
+  // directly: the write is given the classes of a teacher who does NOT teach
+  // the lesson's class (as if it had just been moved away), and must change
+  // nothing. Both writes — the notes and the lesson itself — keep the class
+  // check inside the update.
+
+  const before = await storage.getOnlineLesson(upcomingId);
+  check(before?.form === "Stage 4" && before.status === "scheduled", "set-up: the Stage 4 lesson is still scheduled",
+    JSON.stringify(before));
+  const movedNotes = await storage.setOnlineLessonNotes(upcomingId, DRIVE, ["Form 1"]);
+  check(movedNotes === undefined && (await notesOf(upcomingId)) === null,
+    "notes from a Form 1-only teacher do not land on the Stage 4 lesson", JSON.stringify(movedNotes));
+  const movedEdit = await storage.updateOnlineLesson(upcomingId, {
+    form: "Form 1", subject: "MATHS", lessonDate: TODAY, startTime: UPCOMING_TIME, meetingLink: ZOOM,
+  }, ["Form 1"]);
+  const afterMovedEdit = await storage.getOnlineLesson(upcomingId);
+  check(movedEdit === undefined && afterMovedEdit?.form === "Stage 4" && afterMovedEdit.meetingLink === MEET,
+    "and a Form 1-only teacher cannot edit it into Form 1 either", JSON.stringify(afterMovedEdit));
+  const noClasses = await storage.setOnlineLessonNotes(upcomingId, DRIVE, []);
+  check(noClasses === undefined && (await notesOf(upcomingId)) === null,
+    "a teacher with no classes changes nothing");
+  const rightClass = await storage.setOnlineLessonNotes(upcomingId, DRIVE, ["Stage 4"]);
+  check(rightClass?.notesLink === DRIVE, "while a Stage 4 teacher's write still works", JSON.stringify(rightClass?.notesLink));
 }
 
 void runCheck(main, () => {

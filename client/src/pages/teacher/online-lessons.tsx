@@ -418,7 +418,14 @@ function LessonNotes({ lesson }: { lesson: OnlineLesson }) {
   const saveNotes = useMutation({
     mutationFn: async (notesLink: string | null) =>
       (await apiRequest("PUT", `/api/online-lessons/${lesson.id}/notes`, { notesLink })).json(),
-    onSuccess: (_reply, notesLink) => {
+    onSuccess: (reply: { lesson?: OnlineLesson }, notesLink) => {
+      // Put the saved lesson on the card straight away, from the server's own
+      // reply, so "Open notes" never opens the OLD link while the list reloads.
+      const saved = reply?.lesson;
+      if (saved) {
+        queryClient.setQueryData<OnlineLessonsReply>(QUERY_KEY, (old) =>
+          old ? { ...old, lessons: old.lessons.map((l) => (l.id === saved.id ? saved : l)) } : old);
+      }
       toast({ title: notesLink === null ? t.onlineLessons.notesRemoved : t.onlineLessons.notesSaved });
       stopEditing();
       queryClient.invalidateQueries({ queryKey: QUERY_KEY });
@@ -441,6 +448,13 @@ function LessonNotes({ lesson }: { lesson: OnlineLesson }) {
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
+    // An empty box means "no notes". On a lesson that has some, that is a
+    // remove — the same as the Remove button. With none, there is nothing to do.
+    if (link.trim() === "") {
+      if (hasNotes) saveNotes.mutate(null);
+      else stopEditing();
+      return;
+    }
     const cleaned = cleanNotesLink(link);
     if (!cleaned) {
       setProblem(t.server.notesLinkNotAllowed);
