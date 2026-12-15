@@ -6,6 +6,8 @@ const PORTALS = [
   { prefix: "/parent/", remembered: "onpoint-parent", login: "/parent/login" },
   { prefix: "/teacher/", remembered: "onpoint-teacher", login: "/teacher/login" },
   { prefix: "/student/", remembered: "onpoint-student", login: "/student/login" },
+  // On Point Kids pupils are students too, with their own card sign-in.
+  { prefix: "/kids", remembered: "onpoint-student", login: "/kids/login" },
 ] as const;
 
 // A 401 means the server-side login has ended (most often because the server

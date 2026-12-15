@@ -175,8 +175,10 @@ app.use((req, res, next) => {
   // Do not leak the address of a page — which can name a pupil or a submission
   // id — to anything the page links out to.
   res.set("Referrer-Policy", "same-origin");
-  // The app asks for no camera, microphone or location, so say so.
-  res.set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), interest-cohort=()");
+  // The app asks for no microphone or location, so say so. The camera is
+  // allowed for the school's own pages only: card login scans a QR card.
+  // "camera=()" here once switched the card scanner off without a word.
+  res.set("Permissions-Policy", "camera=(self), microphone=(), geolocation=(), interest-cohort=()");
 
   next();
 });

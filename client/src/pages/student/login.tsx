@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/lib/auth";
-import { studentLoginSchema, type StudentLogin } from "@shared/schema";
+import { isKidsForm, studentLoginSchema, type StudentLogin } from "@shared/schema";
 import { apiRequest } from "@/lib/queryClient";
 import { QrScanDialog } from "@/components/QrScanDialog";
 import { ArrowLeft, LogIn, Loader2, Eye, EyeOff, Camera } from "lucide-react";
@@ -81,7 +81,11 @@ export default function StudentLoginPage() {
       forgetRememberedLogins();
       setStudent(data.student);
       setScanOpen(false);
-      toast({ title: t.login.student.welcome(String(data.student.fullName || "").split(" ")[0]) });
+      // A young child in On Point Kids is greeted by name on the Kids home
+      // instead, so the grown-up's message does not cover the Kids top bar.
+      if (!isKidsForm(data.student.form)) {
+        toast({ title: t.login.student.welcome(String(data.student.fullName || "").split(" ")[0]) });
+      }
       setLocation("/student/dashboard");
       return null;
     } catch {
@@ -106,10 +110,14 @@ export default function StudentLoginPage() {
         const message = data.isFirstLogin 
           ? t.login.student.passwordSet
           : t.login.student.welcomeBack(data.student.fullName);
-        toast({
-          title: t.login.loggedIn,
-          description: message,
-        });
+        // Not for a young child in On Point Kids: this grown-up's message used
+        // to cover the Kids top bar, and the Kids home says hello instead.
+        if (!isKidsForm(data.student.form)) {
+          toast({
+            title: t.login.loggedIn,
+            description: message,
+          });
+        }
         setStudent(data.student);
       } else {
         toast({
@@ -262,6 +270,14 @@ export default function StudentLoginPage() {
                 {t.login.student.firstTime}
               </p>
             </div>
+            {/* The way to the young children's sign-in, where a card is enough. */}
+            <Link
+              href="/kids/login"
+              className="mt-4 block text-center text-sm font-semibold underline"
+              data-testid="link-kids-login"
+            >
+              {t.login.student.kidsLink}
+            </Link>
           </CardContent>
         </Card>
       </main>

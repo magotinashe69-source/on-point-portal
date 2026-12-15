@@ -327,7 +327,11 @@ export class Browser {
     private profileDir: string,
   ) {}
 
-  static async launch(options: { headless?: boolean } = {}): Promise<Browser> {
+  /**
+   * `fakeCamera` is a .y4m video file. Chrome then has a camera that shows it,
+   * and grants camera access without asking: how a test holds a card up.
+   */
+  static async launch(options: { headless?: boolean; fakeCamera?: string } = {}): Promise<Browser> {
     const headless = options.headless ?? process.env.HEADED !== "1";
     const profileDir = mkdtempSync(join(tmpdir(), "onpoint-offline-check-"));
 
@@ -345,6 +349,13 @@ export class Browser {
       "--disable-extensions",
       "--disable-sync",
       "--mute-audio",
+      ...(options.fakeCamera
+        ? [
+          "--use-fake-ui-for-media-stream",
+          "--use-fake-device-for-media-stream",
+          `--use-file-for-fake-video-capture=${options.fakeCamera}`,
+        ]
+        : []),
       "--window-size=1280,900",
       ...(headless ? ["--headless=new"] : []),
       "about:blank",

@@ -3,7 +3,8 @@
  * simple top bar with Home, My lessons, the star count, and the child's avatar.
  *
  * It also keeps the area for the youngest classes only: nobody signed in goes
- * to the pupil login, and an older pupil goes back to their normal home screen.
+ * to the Kids sign-in (a card, no typing), and an older pupil goes back to
+ * their normal home screen.
  */
 
 import { useEffect, useState, type ReactNode } from "react";
@@ -37,7 +38,7 @@ export function KidsShell({ children }: { children: ReactNode }) {
   const allowed = !!student && isKidsForm(student.form);
 
   useEffect(() => {
-    if (!student) setLocation("/student/login");
+    if (!student) setLocation("/kids/login");
     else if (!isKidsForm(student.form)) setLocation("/student/dashboard");
   }, [student, setLocation]);
 
@@ -82,7 +83,7 @@ export function KidsShell({ children }: { children: ReactNode }) {
               <LanguageToggle />
               <button
                 type="button"
-                onClick={() => { logout(); setLocation("/student/login"); }}
+                onClick={() => { logout(); setLocation("/kids/login"); }}
                 className="flex w-full items-center justify-center gap-2 rounded-full bg-rose-100 h-12 font-bold text-rose-700"
                 data-testid="kids-sign-out"
               >

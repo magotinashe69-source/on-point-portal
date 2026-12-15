@@ -1015,6 +1015,7 @@ export const en = {
       scanCard: "Scan QR card to log in",
       cardNotRecognised: "Card not recognised. Ask your teacher to check it.",
       firstTime: "First time logging in? Type your name and make up a password. That is your password from now on.",
+      kidsLink: "Little learner? Go to On Point Kids",
       passwordSet: "Your password is set. Use it next time you log in.",
       welcome: (firstName: string) => `Welcome, ${firstName}`,
       welcomeBack: (fullName: string) => `Welcome back, ${fullName}!`,
@@ -1071,6 +1072,26 @@ export const en = {
     noSound: "There is no sound on this phone. Ask a grown-up to read the words.",
     starsNotSaved: "Your stars were not saved.",
     saveAgain: "Save my stars",
+  },
+
+  // The On Point Kids sign-in page: a card held up to the camera, no typing.
+  kidsSignIn: {
+    holdCard: "Hold your card up to the camera.",
+    scan: "Scan your card",
+    tryAgain: "Let's try again!",
+    noCamera: "This phone has no camera. A grown-up can sign you in.",
+    cameraRefused: "The camera is not allowed. A grown-up can sign you in.",
+    usePassword: "Sign in with name and password",
+  },
+
+  // The card scanner, on the pupil login and the Kids sign-in.
+  qrScan: {
+    holdCard: "Hold your On Point card up to the camera. It will log you in on its own.",
+    starting: "Starting the camera",
+    checking: "Checking your card",
+    allowCamera: "Please allow camera access, then tap Scan again.",
+    noCamera: "No camera was found on this device. Log in with your name and password instead.",
+    cameraFailed: "The camera could not be started. Log in with your name and password instead.",
   },
 
   studentDash: {

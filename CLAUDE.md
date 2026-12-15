@@ -1667,10 +1667,44 @@ not files.
 **What the young classes do NOT have yet**, on purpose: homework, resources,
 announcements, lessons and the question bank keep their own six-class lists, and
 the server still refuses homework for a Kids class. The games stay Stages 3-6
-(`isPrimaryForm` does not include Kids classes). Sign-in is still a typed name
-and password, which a child who cannot read cannot do: the QR card or a grown-up
-is the way in for now. The parent portal has not been designed for these
-children. No offline downloads, no unlockable adventures.
+(`isPrimaryForm` does not include Kids classes). The parent portal has not been
+designed for these children. No offline downloads, no unlockable adventures.
+
+### Signing in with a card — `/kids/login`
+
+A child who cannot read cannot type a name and password, so the Kids area has
+its own sign-in (`client/src/pages/kids/login.tsx`): Leo, a Listen button, and
+one big **Scan your card**. The child or a grown-up holds the pupil's QR card up
+to the camera and they are in. **Nothing about signing in is new:** it posts to
+the card login every pupil already has, `/api/auth/student/scan-login`, which
+the school's administrators link cards for on Manage Students. A pupil with no
+card linked signs in the typed way.
+
+- **Signed out, every Kids page goes here**, and Sign out in Kids comes back
+  here. An expired login on a Kids page does too (`PORTALS` in `queryClient.ts`).
+- **Never locked out.** A phone with no camera is told so at once, with a big
+  "Sign in with name and password" button to the normal login; a camera that is
+  refused gets the same. The small link to it is always on the page.
+- **A card the school does not know** gets "Let's try again!", Leo's "oh" face,
+  and the scan button back. An older pupil's card lands on their normal home.
+- **No grown-up's message over the Kids top bar.** The pupil login's "Logged
+  in, your password is set" (and the card welcome) is not shown to a Kids pupil,
+  typed or scanned; the Kids home's "Hi, Amara!" is the welcome.
+- **One scanner.** `client/src/components/QrScanner.tsx` is the camera, used by
+  the pupil login's `QrScanDialog` and by this page. It loads `html5-qrcode`
+  only when the camera starts.
+- **The camera needs `camera=(self)` in the Permissions-Policy** in
+  `server/index.ts`. It was `camera=()` from September 2026 until this was
+  built, which switched every card scanner in the app off without an error a
+  person would recognise: "please allow camera access", with nothing to allow.
+  `check:kids` reads the header.
+- **A card is a password you can see.** Anyone holding it signs in as that
+  child, as with card login everywhere. And the camera only opens on a secure
+  (https) address, so testing on a phone from a computer's local address shows
+  the no-camera fallback.
+
+The normal pupil login has one small "Little learner? Go to On Point Kids" link;
+nothing else about it changed.
 
 ### Proving it — `npm run check:kids`
 
@@ -1687,8 +1721,21 @@ a gentle try again, then right), earns 3 stars that survive a reload, loses the
 connection as a set ends and saves the stars once it returns, plays in
 Portuguese (autocarro, the letter a), and a phone with no Portuguese voice shows
 the words. Rudo signs in to his normal home screen and cannot open Kids; Tino on
-the same phone sees his own stars. Removing a pupil removes their stars. 118
-checks.
+the same phone sees his own stars. Removing a pupil removes their stars.
+
+The card sign-in, with made-up cards: over HTTP, Kofi's card (ECD B) signs him
+in even read in lower case with spaces, an unknown card signs nobody in, and the
+camera header is right. Then in Chrome started with a **fake camera playing a
+video of the card** (`Browser.launch({ fakeCamera })` in `script/chrome.ts`; the
+QR code is drawn with the encoder inside `html5-qrcode`, so no new library):
+signed out, a Kids page goes to the Kids sign-in, which has no box to type in;
+Kofi taps Scan and is in Kids as himself, **with nothing typed**, and no
+grown-up's message; Sign out returns to it. A phone with no camera and a refused
+camera both lead to the typed login, where Kofi signs in with no "password is
+set" message over the Kids top bar. An unknown card is a gentle try again. The
+page in Portuguese, and Listen in Portuguese. Rudo (Stage 4) scanning there lands
+on his normal home; the scan on the pupil login still signs him in with its
+usual welcome; and his typed sign-in still shows its message. 153 checks.
 
 ## Classes (forms)
 
@@ -1926,8 +1973,8 @@ then a teacher's dashboard and a parent's portal — checking at each step that
 the interface changed and the teacher's own words did not. It then walks
 fourteen more screens, checking each says the Portuguese and not the English,
 and follows one server refusal, one form complaint and one marked answer the
-whole way. It also walks the three On Point Kids screens as an ECD A child. 90
-checks.
+whole way. It also walks the three On Point Kids screens as an ECD A child, and
+the Kids sign-in as nobody. 92 checks.
 
 The walk is grouped by **who is signed in**, and signs in again before each
 group. The three portals share one browser, and `setSessionRole()` gives a
@@ -2332,8 +2379,9 @@ answer — the API, the React page and an uploaded file alike. Written out rathe
 than pulled in from helmet, for the same reason passwords use Node's own scrypt.
 
 Always: `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin` (a
-page address can name a pupil), and a `Permissions-Policy` turning off camera,
-microphone and location.
+page address can name a pupil), and a `Permissions-Policy` turning off the
+microphone and location, and allowing the camera for the school's own pages
+only (`camera=(self)`), because card login scans a QR card.
 
 **The redirect keys on `X-Forwarded-Proto` being present**, not on
 `NODE_ENV === "production"`. That header is set by the proxy the app runs behind;

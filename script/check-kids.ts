@@ -7,10 +7,18 @@
 //      a parent and the teacher, and who may read and save stars.
 //   3. A real browser: a child signs in, lands in Kids, plays a set, earns stars,
 //      plays in Portuguese, and an older pupil never sees any of it.
+//   4. Signing in with a card, in a browser whose fake camera shows a made-up
+//      QR card: no typing, the fallbacks when there is no camera, and older
+//      pupils' sign-in unchanged.
 //
 // Everything it makes is removed at the end, even if it falls over.
 
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { en } from "../client/src/lib/i18n/en";
+import { pt } from "../client/src/lib/i18n/pt";
 import { formEnum, isKidsForm, isPrimaryForm, KIDS_FORMS } from "../shared/schema";
 import {
   KIDS_PICTURES, KIDS_SETS, firstLetter, isPossibleStars, maxStars, problemsWithSet, starsFor,
@@ -141,9 +149,9 @@ async function main() {
     return;
   }
 
-  async function addPupil(name: string, form: string) {
+  async function addPupil(name: string, form: string, qrCode?: string) {
     const reply = await teacher.post("/api/students", {
-      studentId: `KIDS-${name.toUpperCase()}-${stamp}`, fullName: `${name} Kids${stamp}`, gender: "Female", form,
+      studentId: `KIDS-${name.toUpperCase()}-${stamp}`, fullName: `${name} Kids${stamp}`, gender: "Female", form, qrCode,
     });
     const pupil = must(reply.body?.student, `the pupil ${name}`);
     onCleanup(`pupil ${pupil.id}`, () => teacher.delete(`/api/students/${pupil.id}`));
@@ -232,7 +240,33 @@ async function main() {
   check((await amaraHttp.get("/api/kids/stars")).body?.total === 7, "and Amara still has 7");
 
   // =========================================================================
+  section("Signing in with a card, over HTTP");
+  // Made-up cards. Kofi (ECD B) is added with his; Rudo is given one.
+  const kofiCard = `KIDSCARD-${stamp}`;
+  const rudoCard = `RUDOCARD-${stamp}`;
+  const kofi = await addPupil("Kofi", "ECD B", kofiCard);
+  const rudoGetsCard = await teacher.put(`/api/students/${rudo.id}`, { qrCode: rudoCard });
+  check(rudoGetsCard.status === 200, "an administrator links a card to Rudo", `${rudoGetsCard.status}`);
+
+  const kofiScan = new Session();
+  const scanned = await kofiScan.post("/api/auth/student/scan-login", { code: `  ${kofiCard.toLowerCase()} ` });
+  check(scanned.body?.success === true && scanned.body?.student?.id === kofi.id,
+    "Kofi's card signs him in, even read in lower case with spaces", JSON.stringify(scanned.body)?.slice(0, 120));
+  check((await kofiScan.get("/api/kids/stars")).status === 200, "and he can then read his Kids stars");
+  const strangerScan = new Session();
+  const unknown = await strangerScan.post("/api/auth/student/scan-login", { code: `NOCARD-${stamp}` });
+  check(unknown.body?.success === false && unknown.body?.code === "cardNotRecognised",
+    "a card the school does not know is told so", JSON.stringify(unknown.body));
+  check((await strangerScan.get("/api/kids/stars")).status === 401, "and signs nobody in");
+
+  // "camera=()" in this header once switched every card scanner off, silently.
+  const policy = (await fetch(`${BASE}/kids/login`)).headers.get("permissions-policy") ?? "";
+  check(/camera=\(self\)/.test(policy) && /microphone=\(\)/.test(policy),
+    "the school's pages may use the camera (card login), and still no microphone", policy);
+
+  // =========================================================================
   await inTheBrowser({ amara, tino, rudo }, () => amaraHttp.get("/api/kids/stars").then((r) => r.body?.total as number));
+  await signingInWithACard({ kofi, rudo }, { kofiCard, rudoCard });
 
   // =========================================================================
   section("Removing a pupil removes their stars");
@@ -307,6 +341,9 @@ async function inTheBrowser(
   const landed = await waitUntil(async () => (await page.url()) === "/kids", 20000);
   check(landed, "Amara (ECD A) lands in On Point Kids, not the normal home screen", await page.url());
   await page.waitForTestId("kids-area");
+  await sleep(1500); // time for a message to appear, if one were going to
+  check(!(await page.bodyText()).includes(en.login.loggedIn),
+    "no grown-up's \"Logged in\" message covers the Kids top bar");
   for (const [id, what] of [["kids-nav-home", "Home"], ["kids-nav-lessons", "My lessons"], ["kids-star-count", "the star count"], ["kids-avatar", "her avatar"], ["kids-leo", "Leo"]]) {
     check(await page.exists(id), `the screen has ${what}`);
   }
@@ -421,10 +458,12 @@ async function inTheBrowser(
   await page.click("button-language-en");
   // The menu stays open after changing the language.
   await page.click("kids-sign-out");
-  await page.waitFor(`return location.pathname === "/student/login"`, "the sign-in page");
-  check(true, "Sign out in the avatar menu signs the child out");
+  await page.waitFor(`return location.pathname === "/kids/login"`, "the Kids sign-in page");
+  check(true, "Sign out in the avatar menu signs the child out, back to the Kids sign-in");
   await signInBrowser(page, pupils.rudo);
   check(await waitUntil(async () => (await page.url()) === "/student/dashboard", 20000), "Rudo (Stage 4) lands on his normal home screen", await page.url());
+  check(await waitUntil(async () => (await page.bodyText()).includes(en.login.loggedIn), 10000),
+    "and still gets the usual \"Logged in\" message");
   await page.goto(`${BASE}/kids`);
   check(await waitUntil(async () => (await page.url()) === "/student/dashboard", 10000), "and opening Kids sends him back to it", await page.url());
   await page.goto(`${BASE}/kids/play/${SET_1.id}`);
@@ -436,6 +475,164 @@ async function inTheBrowser(
   check(await waitUntil(async () => (await page.url()) === "/kids", 20000), "Tino (Stage 2) lands in Kids too", await page.url());
   check(await waitUntil(async () => (await attr(page, "kids-star-count", "data-stars")) === "0", 10000),
     "and sees his own 0 stars, not Amara's", await attr(page, "kids-star-count", "data-stars"));
+}
+
+// ===========================================================================
+// Signing in with a card.
+
+/**
+ * A made-up QR card held up to a camera, as a short video Chrome's fake
+ * camera can play: a white page with the card in the middle. The QR code is
+ * drawn by the encoder that ships inside html5-qrcode, so no new library.
+ */
+const requireHere = createRequire(import.meta.url);
+function cardVideo(code: string): string {
+  const zxing = requireHere("../node_modules/html5-qrcode/third_party/zxing-js.umd.js");
+  const card = new zxing.QRCodeWriter().encode(code, zxing.BarcodeFormat.QR_CODE, 300, 300, new Map());
+  const width = 640, height = 480;
+  // Brightness for every dot (white page), then the card's dark squares on top.
+  const brightness = Buffer.alloc(width * height, 235);
+  const left = (width - card.getWidth()) / 2, top = (height - card.getHeight()) / 2;
+  for (let y = 0; y < card.getHeight(); y++) {
+    for (let x = 0; x < card.getWidth(); x++) if (card.get(x, y)) brightness[(top + y) * width + left + x] = 16;
+  }
+  const noColour = Buffer.alloc((width / 2) * (height / 2), 128);
+  const frame = Buffer.concat([Buffer.from("FRAME\n"), brightness, noColour, noColour]);
+  const dir = mkdtempSync(join(tmpdir(), "onpoint-card-"));
+  onCleanup("the card video", async () => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "card.y4m");
+  writeFileSync(file, Buffer.concat([Buffer.from(`YUV4MPEG2 W${width} H${height} F10:1 Ip A1:1 C420jpeg\n`), frame, frame, frame]));
+  return file;
+}
+
+/** A phone with no camera at all. */
+const NO_CAMERA = `
+  navigator.mediaDevices.enumerateDevices = async () => [];
+  navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("No camera", "NotFoundError"); };
+`;
+/** A phone with a camera whose use was refused. */
+const CAMERA_REFUSED = `
+  navigator.mediaDevices.enumerateDevices = async () => [{ kind: "videoinput", deviceId: "back", label: "", groupId: "" }];
+  navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("Refused", "NotAllowedError"); };
+`;
+
+async function signingInWithACard(
+  pupils: { kofi: any; rudo: any },
+  cards: { kofiCard: string; rudoCard: string },
+) {
+  section("A young child signs in by scanning a card, with no typing");
+  const kofiPhone = await Browser.launch({ fakeCamera: cardVideo(cards.kofiCard) });
+  onCleanup("Kofi's phone", () => kofiPhone.close());
+  const page = await kofiPhone.newPage();
+  await page.beforeEveryPage(FAKE_SPEECH([]));
+
+  await page.goto(`${BASE}/kids/lessons`);
+  check(await waitUntil(async () => (await page.url()) === "/kids/login", 15000),
+    "signed out, a Kids page goes to the Kids sign-in, not the typed login", await page.url());
+  await page.waitForTestId("kids-scan");
+  check(await page.exists("kids-leo"), "the sign-in has Leo");
+  check(await page.evaluate<number>(`return document.querySelectorAll("input, textarea").length`) === 0,
+    "and not one box to type in");
+  await page.click("kids-login-listen");
+  check((await spoken(page)).at(-1)?.text === en.kidsSignIn.holdCard, "Listen says what to do, aloud",
+    JSON.stringify((await spoken(page)).at(-1)));
+
+  // From here the test only taps: it never types a single letter.
+  await page.click("kids-scan");
+  check(await waitUntil(async () => (await page.url()) === "/kids", 20000),
+    "Kofi taps Scan, holds up his card, and is in On Point Kids", await page.url());
+  await page.waitForTestId("kids-area");
+  check(await page.textOf("kids-avatar") === "K", "signed in as himself (his initial on the avatar)", await page.textOf("kids-avatar"));
+  await sleep(1500);
+  const homeText = await page.bodyText();
+  check(!homeText.includes(en.login.loggedIn) && !homeText.includes(en.login.student.welcome("Kofi")),
+    "with no grown-up's message over the Kids top bar");
+  check(homeText.includes(en.kids.hello("Kofi")), "the Kids home says hello to him instead");
+
+  await page.click("kids-avatar");
+  await page.click("kids-sign-out");
+  check(await waitUntil(async () => (await page.url()) === "/kids/login", 10000),
+    "Sign out goes back to the Kids sign-in", await page.url());
+
+  section("No camera on the phone");
+  const noCamera = await kofiPhone.newPage();
+  await noCamera.beforeEveryPage(FAKE_SPEECH([]) + NO_CAMERA);
+  await noCamera.goto(`${BASE}/kids/login`);
+  await noCamera.waitForTestId("kids-no-camera");
+  check(await noCamera.textOf("kids-no-camera") === en.kidsSignIn.noCamera, "the child is told there is no camera",
+    await noCamera.textOf("kids-no-camera"));
+  check(!(await noCamera.exists("kids-scan")), "and is not offered a scan button that could only fail");
+  await noCamera.click("kids-use-password");
+  check(await waitUntil(async () => (await noCamera.url()) === "/student/login", 10000),
+    "the big button leads to the normal name-and-password sign-in", await noCamera.url());
+  await noCamera.fill("input-fullname", pupils.kofi.fullName);
+  await noCamera.fill("input-password", CHILD_PASSWORD);
+  await noCamera.click("button-login");
+  check(await waitUntil(async () => (await noCamera.url()) === "/kids", 20000),
+    "where a grown-up signs Kofi in, and he lands in On Point Kids", await noCamera.url());
+  await noCamera.waitForTestId("kids-area");
+  await sleep(1500);
+  const typedText = await noCamera.bodyText();
+  check(!typedText.includes(en.login.student.passwordSet) && !typedText.includes(en.login.loggedIn),
+    "with no \"your password is set\" message over the Kids top bar");
+
+  section("The camera is refused");
+  const refused = await kofiPhone.newPage();
+  await refused.beforeEveryPage(FAKE_SPEECH([]) + CAMERA_REFUSED);
+  await refused.goto(`${BASE}/`);
+  await refused.evaluate(`localStorage.removeItem("onpoint-student")`);
+  await refused.goto(`${BASE}/kids/login`);
+  await refused.click("kids-scan");
+  await refused.waitForTestId("kids-no-camera");
+  check(await refused.textOf("kids-no-camera") === en.kidsSignIn.cameraRefused, "the child is told the camera is not allowed",
+    await refused.textOf("kids-no-camera"));
+  check(await refused.exists("kids-use-password"), "and the name-and-password button is there");
+
+  section("A card the school does not know");
+  const strangerPhone = await Browser.launch({ fakeCamera: cardVideo(`NOCARD-${stamp}`) });
+  onCleanup("the stranger's phone", () => strangerPhone.close());
+  const stranger = await strangerPhone.newPage();
+  await stranger.beforeEveryPage(FAKE_SPEECH([]));
+  await stranger.goto(`${BASE}/kids/login`);
+  await stranger.click("kids-scan");
+  await stranger.waitForTestId("kids-card-not-recognised");
+  check(await stranger.textOf("kids-card-not-recognised") === en.kidsSignIn.tryAgain, "a gentle \"Let's try again!\"");
+  check(await stranger.url() === "/kids/login", "nobody is signed in", await stranger.url());
+  check(await attr(stranger, "kids-leo", "data-mood") === "thinking", "Leo makes his \"oh\" face, not a frown");
+  check(await stranger.exists("kids-scan") && await stranger.exists("kids-password-link"),
+    "and the scan button comes back, with the name-and-password link below it");
+
+  section("The Kids sign-in in Portuguese");
+  await stranger.evaluate(`localStorage.setItem("onpoint-language", "pt")`);
+  await stranger.goto(`${BASE}/kids/login`);
+  await stranger.waitForTestId("kids-scan");
+  const ptText = await stranger.bodyText();
+  check(ptText.includes(pt.kidsSignIn.scan) && !ptText.includes(en.kidsSignIn.scan), "the page is in Portuguese");
+  await stranger.click("kids-login-listen");
+  const said = (await spoken(stranger)).at(-1);
+  check(said?.text === pt.kidsSignIn.holdCard && said.lang.startsWith("pt"), "and Listen speaks Portuguese", JSON.stringify(said));
+  await stranger.evaluate(`localStorage.setItem("onpoint-language", "en")`);
+
+  section("Older pupils are unchanged");
+  const rudoPhone = await Browser.launch({ fakeCamera: cardVideo(cards.rudoCard) });
+  onCleanup("Rudo's phone", () => rudoPhone.close());
+  const rudo = await rudoPhone.newPage();
+  await rudo.goto(`${BASE}/student/login`);
+  await rudo.waitForTestId("link-kids-login");
+  check(true, "the pupil login has a small link to On Point Kids");
+  await rudo.click("link-kids-login");
+  check(await waitUntil(async () => (await rudo.url()) === "/kids/login", 10000), "which opens the Kids sign-in", await rudo.url());
+  await rudo.click("kids-scan");
+  check(await waitUntil(async () => (await rudo.url()) === "/student/dashboard", 20000),
+    "Rudo (Stage 4) scanning there lands on his normal home screen", await rudo.url());
+
+  await rudo.evaluate(`localStorage.removeItem("onpoint-student")`);
+  await rudo.goto(`${BASE}/student/login`);
+  await rudo.click("button-scan-login");
+  check(await waitUntil(async () => (await rudo.url()) === "/student/dashboard", 20000),
+    "the scan button on the normal pupil login still signs him in", await rudo.url());
+  check(await waitUntil(async () => (await rudo.bodyText()).includes(en.login.student.welcome("Rudo")), 10000),
+    "with its usual welcome message");
 }
 
 runCheck(main, () => {

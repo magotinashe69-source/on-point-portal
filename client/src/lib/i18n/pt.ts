@@ -939,6 +939,7 @@ export const pt: Translation = {
       scanCard: "Digitalizar cartão QR para entrar",
       cardNotRecognised: "Cartão não reconhecido. Peça ao seu professor para o verificar.",
       firstTime: "É a primeira vez? Escreva o seu nome e invente uma palavra-passe. Essa passa a ser a sua palavra-passe daqui em diante.",
+      kidsLink: "Para os mais pequenos: ir para o On Point Kids",
       passwordSet: "A sua palavra-passe ficou definida. Use-a da próxima vez que entrar.",
       welcome: (firstName: string) => `Bem-vindo, ${firstName}`,
       welcomeBack: (fullName: string) => `Bem-vindo de volta, ${fullName}!`,
@@ -993,6 +994,24 @@ export const pt: Translation = {
     noSound: "Este telemóvel não tem som. Pede a um adulto para ler as palavras.",
     starsNotSaved: "As tuas estrelas não foram guardadas.",
     saveAgain: "Guardar as minhas estrelas",
+  },
+
+  kidsSignIn: {
+    holdCard: "Mostra o teu cartão à câmara.",
+    scan: "Digitaliza o teu cartão",
+    tryAgain: "Vamos tentar outra vez!",
+    noCamera: "Este telemóvel não tem câmara. Um adulto pode ajudar-te a entrar.",
+    cameraRefused: "A câmara não está autorizada. Um adulto pode ajudar-te a entrar.",
+    usePassword: "Entrar com nome e palavra-passe",
+  },
+
+  qrScan: {
+    holdCard: "Aproxime o seu cartão On Point da câmara. A sessão é iniciada sozinha.",
+    starting: "A ligar a câmara",
+    checking: "A verificar o cartão",
+    allowCamera: "Permita o acesso à câmara e tente outra vez.",
+    noCamera: "Este aparelho não tem câmara. Entre com o seu nome e a palavra-passe.",
+    cameraFailed: "Não foi possível ligar a câmara. Entre com o seu nome e a palavra-passe.",
   },
 
   studentDash: {

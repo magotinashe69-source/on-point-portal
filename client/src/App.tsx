@@ -48,6 +48,7 @@ import TargetBlaster from "@/pages/student/target-blaster";
 import CertificatesPage from "@/pages/student/certificates";
 import CertificatePage from "@/pages/student/certificate";
 import KidsHome from "@/pages/kids/home";
+import KidsLogin from "@/pages/kids/login";
 import KidsLessons from "@/pages/kids/lessons";
 import KidsPlay from "@/pages/kids/play";
 import { isKidsForm } from "@shared/schema";
@@ -105,6 +106,7 @@ function Router() {
       <Route path="/student/login" component={StudentLogin} />
       <Route path="/student/dashboard" component={StudentHome} />
       {/* On Point Kids, for ECD A to Stage 2. Each page sends anyone else away. */}
+      <Route path="/kids/login" component={KidsLogin} />
       <Route path="/kids" component={KidsHome} />
       <Route path="/kids/lessons" component={KidsLessons} />
       <Route path="/kids/play/:id" component={KidsPlay} />

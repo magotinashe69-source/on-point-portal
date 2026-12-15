@@ -458,6 +458,11 @@ async function main() {
   // it remembers. Forget the Kids child, as the walks above left it before.
   await page.evaluate(`localStorage.removeItem("onpoint-student")`);
 
+  // The Kids sign-in, as nobody: the grown-up helping reads it before anyone is in.
+  await walk("nobody", page, [
+    { what: "the Kids sign-in", path: "/kids/login", says: pt.kidsSignIn.scan, notSays: en.kidsSignIn.scan },
+  ]);
+
   // =======================================================================
   section("What the SERVER says, in Portuguese");
   // =======================================================================
