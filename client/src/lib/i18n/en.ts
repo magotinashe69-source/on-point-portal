@@ -1047,6 +1047,32 @@ export const en = {
     },
   },
 
+  // On Point Kids, for ECD A to Stage 2. Short, because many cannot read yet:
+  // the lines a child needs are also SPOKEN, in the language chosen here.
+  kids: {
+    home: "Home",
+    myLessons: "My lessons",
+    stars: "Stars",
+    me: "Me",
+    signOut: "Sign out",
+    hello: (name: string) => `Hi, ${name}!`,
+    letsPlay: "Let's play!",
+    listen: "Listen",
+    sayTheWord: "Say the word",
+    checkAnswers: "Check answers",
+    next: "Next",
+    round: (n: number, of: number) => `${n} of ${of}`,
+    wellDone: "Well done!",
+    tryAgain: "Try again!",
+    nearly: "Nearly! Try the ones that are not green.",
+    youEarned: (n: number) => (n === 1 ? "You earned 1 star!" : `You earned ${n} stars!`),
+    starsOutOf: (n: number, of: number) => `${n} of ${of} stars`,
+    playAgain: "Play again",
+    noSound: "There is no sound on this phone. Ask a grown-up to read the words.",
+    starsNotSaved: "Your stars were not saved.",
+    saveAgain: "Save my stars",
+  },
+
   studentDash: {
     portal: "Student Portal",
     available: "Available",

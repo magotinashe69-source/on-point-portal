@@ -9,8 +9,21 @@ import type { SlotProgress } from "./game-plays";
 export const subjectEnum = z.enum(["MATHS", "ENGLISH", "SCIENCE", "PHYSICS", "CHEMISTRY", "BIOLOGY", "ECONOMICS", "BUSINESS_STUDIES", "GEOGRAPHY", "COMPUTER_SCIENCE", "HISTORY", "ACCOUNTING"]);
 export type Subject = z.infer<typeof subjectEnum>;
 
-export const formEnum = z.enum(["Stage 3", "Stage 4", "Stage 5", "Stage 6", "Form 1", "Form 2"]);
+// Every class in the school, youngest first. The four youngest use On Point
+// Kids instead of the normal home screen (see KIDS_FORMS below).
+export const formEnum = z.enum([
+  "ECD A", "ECD B", "Stage 1", "Stage 2",
+  "Stage 3", "Stage 4", "Stage 5", "Stage 6", "Form 1", "Form 2",
+]);
 export type Form = z.infer<typeof formEnum>;
+
+// The youngest learners, who use On Point Kids. Many cannot read yet, so they
+// get pictures, sounds and big buttons instead of homework and games. They are
+// NOT "primary" below: the games and Treasure Island are for Stages 3-6 only.
+export const KIDS_FORMS = ["ECD A", "ECD B", "Stage 1", "Stage 2"];
+export function isKidsForm(form: string | null | undefined): boolean {
+  return !!form && KIDS_FORMS.includes(form);
+}
 
 // Primary classes are the "Stage" forms; secondary are the "Form" classes.
 // Shared by the server (who to award) and the client (who sees the Treasure
@@ -732,6 +745,23 @@ export type ReportSettingsRow = typeof reportSettings.$inferSelect;
 // Keyed by pupil AND term so a comment belongs to the report it was written
 // for. Editing next term's comment must never overwrite what was said last
 // term — that card has already gone home.
+// On Point Kids: one row each time a young learner finishes an activity set.
+// The total is added up from these, so a teacher can later see what was done
+// and when. `client_finish_id` is made by the device, so the same finish sent
+// twice (a double tap, or a reply lost on the way back) is counted once.
+export const kidsStars = pgTable("kids_stars", {
+  id: serial("id").primaryKey(),
+  studentId: integer("student_id").notNull().references(() => students.id),
+  setId: text("set_id").notNull(),
+  stars: integer("stars").notNull(),
+  clientFinishId: text("client_finish_id").notNull().unique(),
+  earnedAt: timestamp("earned_at").defaultNow().notNull(),
+});
+
+export const insertKidsStarsSchema = createInsertSchema(kidsStars).omit({ id: true, earnedAt: true });
+export type KidsStarsRow = typeof kidsStars.$inferSelect;
+export type InsertKidsStars = z.infer<typeof insertKidsStarsSchema>;
+
 export const reportComments = pgTable("report_comments", {
   id: serial("id").primaryKey(),
   studentId: integer("student_id").notNull().references(() => students.id),

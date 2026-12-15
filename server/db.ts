@@ -139,6 +139,17 @@ CREATE TABLE IF NOT EXISTS report_comments (
 -- saving at once cannot both insert.
 CREATE UNIQUE INDEX IF NOT EXISTS report_comments_one_per_term
   ON report_comments (student_id, term_key);
+-- On Point Kids. The device's finish id is UNIQUE, so the same finish arriving
+-- twice is stored once.
+CREATE TABLE IF NOT EXISTS kids_stars (
+  id SERIAL PRIMARY KEY,
+  student_id INTEGER NOT NULL,
+  set_id TEXT NOT NULL,
+  stars INTEGER NOT NULL,
+  client_finish_id TEXT NOT NULL UNIQUE,
+  earned_at TIMESTAMP NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS kids_stars_by_pupil ON kids_stars (student_id);
 CREATE TABLE IF NOT EXISTS dream_world (
   id SERIAL PRIMARY KEY,
   student_id INTEGER NOT NULL,
@@ -462,4 +473,5 @@ export const {
   reportSettings,
   reportComments,
   onlineLessons,
+  kidsStars,
 } = (usePostgres ? pgSchema : sqliteSchema) as typeof pgSchema;

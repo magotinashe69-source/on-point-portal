@@ -19,7 +19,8 @@ import {
 } from "@shared/schema";
 import type { Assignment, Submission, Student, Teacher, StaffMember } from "@shared/schema";
 import { say, validationText } from "@shared/server-messages";
-import { isPrimaryForm } from "@shared/schema";
+import { isPrimaryForm, isKidsForm } from "@shared/schema";
+import { findKidsSet, isPossibleStars } from "@shared/kids-activities";
 import { isFullyAutoMarked, markSubmission, markAnswer, buildFeedback, feedbackFor, isAutoMarkable } from "@shared/auto-marking";
 import { awardRandomCollectible } from "./rewards";
 import { buildWeeklyReport } from "./weekly-report";
@@ -1745,7 +1746,9 @@ export async function registerRoutes(
     qrCode: z.string().nullish(),
     fullName: z.string().min(1),
     gender: z.enum(["Male", "Female"]),
-    form: z.enum(["Stage 3", "Stage 4", "Stage 5", "Stage 6", "Form 1", "Form 2"]),
+    // Every class, the youngest included. Homework, resources and lessons keep
+    // their own shorter lists: the youngest do not get those yet.
+    form: formEnum,
     role: z.string().optional(),
   });
 
@@ -1801,7 +1804,7 @@ export async function registerRoutes(
         return res.status(404).json({ success: false, ...say("studentNotFound") });
       }
       
-      const validForms = ["Stage 3", "Stage 4", "Stage 5", "Stage 6", "Form 1", "Form 2"];
+      const validForms: string[] = [...formEnum.options];
       const updateData: any = {};
       if (req.body.fullName) updateData.fullName = req.body.fullName;
       if (req.body.gender) updateData.gender = req.body.gender;
@@ -4160,6 +4163,79 @@ export async function registerRoutes(
   //   * The meeting link is sent only once the lesson is open (10 minutes
   //     before the start). Before that the pupil gets the start time only.
   //   * "Now" is the server's clock, never the phone's.
+  // ─── On Point Kids: stars ─────────────────────────────────────────────────
+  //
+  // For the youngest pupils only (ECD A to Stage 2). The class is read from the
+  // pupil's own row, never from the request. Marking happens on the phone for
+  // these built-in sets (see shared/kids-activities.ts); the server checks the
+  // set exists and the stars are possible, and counts each finish once.
+
+  /** The signed-in pupil, if they are in a Kids class. Otherwise answers for us. */
+  async function kidsPupil(req: Request, res: Response): Promise<Student | null> {
+    if (!(await requireTeacherOrStudent(req, res))) return null;
+    const studentId = req.session.studentId;
+    const student = typeof studentId === "number" ? await storage.getStudent(studentId) : undefined;
+    if (!student || !isKidsForm(student.form)) {
+      res.status(403).json({ success: false, ...say("kidsPupilsOnly") });
+      return null;
+    }
+    return student;
+  }
+
+  /** The total, and the best each set has earned. */
+  async function kidsStarsSummary(studentId: number) {
+    const rows = await storage.getKidsStars(studentId);
+    const bySet: Record<string, number> = {};
+    for (const row of rows) bySet[row.setId] = Math.max(bySet[row.setId] ?? 0, row.stars);
+    return { total: rows.reduce((sum, row) => sum + row.stars, 0), bySet };
+  }
+
+  app.get("/api/kids/stars", async (req, res) => {
+    try {
+      // Checks the login first, through requireTeacherOrStudent( inside kidsPupil.
+      const student = await kidsPupil(req, res);
+      if (!student) return;
+      res.json({ success: true, ...(await kidsStarsSummary(student.id)) });
+    } catch (error) {
+      console.error("Kids stars error:", error);
+      res.status(500).json({ success: false, ...say("serverError") });
+    }
+  });
+
+  const kidsFinishSchema = z.object({
+    setId: z.string().min(1).max(64),
+    stars: z.number().int(),
+    clientFinishId: z.string().min(8).max(64),
+  });
+
+  app.post("/api/kids/stars", async (req, res) => {
+    try {
+      if (!(await requireTeacherOrStudent(req, res))) return;
+      const student = await kidsPupil(req, res);
+      if (!student) return;
+
+      const validation = validateRequest(kidsFinishSchema, req.body);
+      if (!validation.success) {
+        return res.status(400).json({ success: false, message: validation.error });
+      }
+      const { setId, stars, clientFinishId } = validation.data;
+      const set = findKidsSet(setId);
+      if (!set) return res.status(400).json({ success: false, ...say("kidsUnknownSet") });
+      if (!isPossibleStars(set, stars)) return res.status(400).json({ success: false, ...say("kidsImpossibleStars") });
+
+      const { row, isNew } = await storage.recordKidsFinish({ studentId: student.id, setId, stars, clientFinishId });
+      // A finish id is the device's own. One belonging to another child is refused
+      // rather than counted for this one.
+      if (row.studentId !== student.id) {
+        return res.status(403).json({ success: false, ...say("kidsFinishNotYours") });
+      }
+      res.json({ success: true, counted: isNew, ...(await kidsStarsSummary(student.id)) });
+    } catch (error) {
+      console.error("Kids finish error:", error);
+      res.status(500).json({ success: false, ...say("serverError") });
+    }
+  });
+
   app.get("/api/student/online-lessons/today", async (req, res) => {
     try {
       // Checks the login first (and that the pupil is still active).

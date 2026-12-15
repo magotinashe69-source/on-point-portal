@@ -16,7 +16,7 @@ import { QrBackfillDialog } from "@/components/QrBackfillDialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import { QueryError } from "@/components/QueryError";
 import { AdminOnly } from "@/components/AdminOnly";
-import { staffRoleOf } from "@shared/schema";
+import { formEnum, staffRoleOf, type Form } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { ArrowLeft, PlusCircle, Pencil, Trash2, KeyRound, Loader2, Users, ClipboardPaste, QrCode, UserPlus, MessageSquare, Copy, Check } from "lucide-react";
@@ -85,6 +85,7 @@ export function parsePastedStudents(
 
 // Short code used at the front of a pupil's student id, per class.
 const FORM_ID_PREFIX: Record<string, string> = {
+  "ECD A": "EA", "ECD B": "EB", "Stage 1": "S1", "Stage 2": "S2",
   "Stage 3": "S3", "Stage 4": "S4", "Stage 5": "S5", "Stage 6": "S6", "Form 1": "F1", "Form 2": "F2",
 };
 
@@ -104,7 +105,7 @@ export default function StudentManagement() {
     qrCode: "",
     fullName: "",
     gender: "Male" as "Male" | "Female",
-    form: "Form 1" as "Stage 3" | "Stage 4" | "Stage 5" | "Stage 6" | "Form 1" | "Form 2",
+    form: "Form 1" as Form,
   });
 
   // Bulk paste: the dialog, the pasted list, and the settings applied to the
@@ -127,7 +128,7 @@ export default function StudentManagement() {
 
   const [isPasteDialogOpen, setIsPasteDialogOpen] = useState(false);
   const [pasteText, setPasteText] = useState("");
-  const [pasteForm, setPasteForm] = useState<"Stage 3" | "Stage 4" | "Stage 5" | "Stage 6" | "Form 1" | "Form 2">("Form 1");
+  const [pasteForm, setPasteForm] = useState<Form>("Form 1");
   const [pasteGender, setPasteGender] = useState<"Male" | "Female">("Male");
   const [pasteBusy, setPasteBusy] = useState(false);
 
@@ -542,12 +543,9 @@ export default function StudentManagement() {
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="Stage 3">Stage 3</SelectItem>
-                          <SelectItem value="Stage 4">Stage 4</SelectItem>
-                          <SelectItem value="Stage 5">Stage 5</SelectItem>
-                          <SelectItem value="Stage 6">Stage 6</SelectItem>
-                          <SelectItem value="Form 1">Form 1</SelectItem>
-                          <SelectItem value="Form 2">Form 2</SelectItem>
+                          {formEnum.options.map((f) => (
+                            <SelectItem key={f} value={f}>{f}</SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
                     </div>
@@ -630,12 +628,9 @@ export default function StudentManagement() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">{t.register.allStudents}</SelectItem>
-                  <SelectItem value="Stage 3">Stage 3</SelectItem>
-                  <SelectItem value="Stage 4">Stage 4</SelectItem>
-                  <SelectItem value="Stage 5">Stage 5</SelectItem>
-                  <SelectItem value="Stage 6">Stage 6</SelectItem>
-                  <SelectItem value="Form 1">Form 1</SelectItem>
-                  <SelectItem value="Form 2">Form 2</SelectItem>
+                  {formEnum.options.map((f) => (
+                    <SelectItem key={f} value={f}>{f}</SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -1102,12 +1097,9 @@ export default function StudentManagement() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="Stage 3">Stage 3</SelectItem>
-                      <SelectItem value="Stage 4">Stage 4</SelectItem>
-                      <SelectItem value="Stage 5">Stage 5</SelectItem>
-                      <SelectItem value="Stage 6">Stage 6</SelectItem>
-                      <SelectItem value="Form 1">Form 1</SelectItem>
-                      <SelectItem value="Form 2">Form 2</SelectItem>
+                      {formEnum.options.map((f) => (
+                        <SelectItem key={f} value={f}>{f}</SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>

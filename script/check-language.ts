@@ -165,6 +165,12 @@ async function main() {
   })).body?.student, "a pupil");
   onCleanup(`pupil ${pupil.id}`, () => teacher.delete(`/api/students/${pupil.id}`));
 
+  // A child in On Point Kids (ECD A), whose screens are walked further down.
+  const kidsPupil = must((await teacher.post("/api/students", {
+    studentId: `LANGK-${stamp}`, fullName: `Language Little ${stamp}`, gender: "Male", form: "ECD A",
+  })).body?.student, "a Kids pupil");
+  onCleanup(`pupil ${kidsPupil.id}`, () => teacher.delete(`/api/students/${kidsPupil.id}`));
+
   // The teacher's own words. Deliberately English, deliberately specific, and
   // checked character for character further down.
   const QUESTION = "What is 2 + 2, and how did you work it out?";
@@ -434,6 +440,23 @@ async function main() {
     { what: "completed work", path: "/parent/work", says: pt.work.completedTitle, notSays: en.work.completedTitle },
     { what: "areas to practise", path: "/parent/support", says: pt.work.supportTitle, notSays: en.work.supportTitle },
   ]);
+
+  // --- As a child in On Point Kids ---
+  await page.goto(`${BASE}/student/login`);
+  await page.fill("input-fullname", kidsPupil.fullName);
+  await page.fill("input-password", CHILD_PASSWORD);
+  await page.click("button-login");
+  await page.waitFor(`return location.pathname === "/kids"`, "the Kids child to be in");
+
+  await walk("a Kids child", page, [
+    { what: "the Kids home screen", path: "/kids", says: pt.kids.letsPlay, notSays: en.kids.letsPlay },
+    { what: "Kids lessons", path: "/kids/lessons", says: pt.kids.myLessons, notSays: en.kids.myLessons },
+    { what: "a Kids activity", path: "/kids/play/look-and-say-1", says: pt.kids.checkAnswers, notSays: en.kids.checkAnswers },
+  ]);
+
+  // The checks below start from this tab's sign-in page, which sends on anyone
+  // it remembers. Forget the Kids child, as the walks above left it before.
+  await page.evaluate(`localStorage.removeItem("onpoint-student")`);
 
   // =======================================================================
   section("What the SERVER says, in Portuguese");

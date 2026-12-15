@@ -156,6 +156,12 @@ export const SERVER_TEXT = {
   onlineLessonNotFound: "That online lesson was not found.",
   onlineLessonCancelled: "This lesson has been cancelled, so it cannot be changed.",
   todaysLessonsPupilsOnly: "Today's lessons on the home screen are for pupils only.",
+
+  // --- On Point Kids ---
+  kidsPupilsOnly: "On Point Kids is for pupils in ECD A, ECD B, Stage 1 and Stage 2.",
+  kidsUnknownSet: "That activity was not found.",
+  kidsImpossibleStars: "That is not a number of stars this activity can give.",
+  kidsFinishNotYours: "That finished activity belongs to another pupil.",
   notesLinkNotAllowed: "The notes link must be a Google Drive or Google Docs link, or a link to a PDF ending in .pdf. It must start with https://.",
 
   // --- Things that went right ---

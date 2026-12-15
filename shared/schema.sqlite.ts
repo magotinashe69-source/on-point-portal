@@ -370,6 +370,16 @@ export const reportSettings = sqliteTable("report_settings", {
   updatedById: integer("updated_by_id"),
 });
 
+// On Point Kids stars. See the PostgreSQL version in schema.ts.
+export const kidsStars = sqliteTable("kids_stars", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  studentId: integer("student_id").notNull().references(() => students.id),
+  setId: text("set_id").notNull(),
+  stars: integer("stars").notNull(),
+  clientFinishId: text("client_finish_id").notNull().unique(),
+  earnedAt: timestamp("earned_at").notNull().$defaultFn(() => new Date()),
+});
+
 export const reportComments = sqliteTable("report_comments", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   studentId: integer("student_id").notNull().references(() => students.id),
@@ -667,4 +677,13 @@ CREATE TABLE IF NOT EXISTS report_comments (
 -- nothing and both insert, and the card would show whichever won.
 CREATE UNIQUE INDEX IF NOT EXISTS report_comments_one_per_term
   ON report_comments (student_id, term_key);
+CREATE TABLE IF NOT EXISTS kids_stars (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  student_id INTEGER NOT NULL,
+  set_id TEXT NOT NULL,
+  stars INTEGER NOT NULL,
+  client_finish_id TEXT NOT NULL UNIQUE,
+  earned_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS kids_stars_by_pupil ON kids_stars (student_id);
 `;

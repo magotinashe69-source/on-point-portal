@@ -971,6 +971,30 @@ export const pt: Translation = {
     },
   },
 
+  kids: {
+    home: "Início",
+    myLessons: "As minhas lições",
+    stars: "Estrelas",
+    me: "Eu",
+    signOut: "Sair",
+    hello: (name: string) => `Olá, ${name}!`,
+    letsPlay: "Vamos jogar!",
+    listen: "Ouvir",
+    sayTheWord: "Dizer a palavra",
+    checkAnswers: "Ver respostas",
+    next: "Seguinte",
+    round: (n: number, of: number) => `${n} de ${of}`,
+    wellDone: "Muito bem!",
+    tryAgain: "Tenta outra vez!",
+    nearly: "Quase! Tenta outra vez as que não estão verdes.",
+    youEarned: (n: number) => (n === 1 ? "Ganhaste 1 estrela!" : `Ganhaste ${n} estrelas!`),
+    starsOutOf: (n: number, of: number) => `${n} de ${of} estrelas`,
+    playAgain: "Jogar outra vez",
+    noSound: "Este telemóvel não tem som. Pede a um adulto para ler as palavras.",
+    starsNotSaved: "As tuas estrelas não foram guardadas.",
+    saveAgain: "Guardar as minhas estrelas",
+  },
+
   studentDash: {
     portal: "Portal do Aluno",
     available: "Por fazer",
@@ -1348,6 +1372,10 @@ export const pt: Translation = {
     onlineLessonNotFound: "Essa aula online não foi encontrada.",
     onlineLessonCancelled: "Esta aula foi cancelada, por isso não pode ser alterada.",
     todaysLessonsPupilsOnly: "As aulas de hoje no ecrã inicial são só para alunos.",
+    kidsPupilsOnly: "O On Point Kids é para alunos da ECD A, ECD B, 1.ª Classe e 2.ª Classe.",
+    kidsUnknownSet: "Essa atividade não foi encontrada.",
+    kidsImpossibleStars: "Esse não é um número de estrelas que esta atividade possa dar.",
+    kidsFinishNotYours: "Essa atividade terminada pertence a outro aluno.",
     notesLinkNotAllowed: "A ligação dos apontamentos tem de ser do Google Drive ou do Google Docs, ou de um PDF terminado em .pdf. Tem de começar por https://.",
 
     // Coisas que correram bem

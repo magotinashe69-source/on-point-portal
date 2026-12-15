@@ -360,3 +360,45 @@
   .op-drift { animation: none; }
   .op-lift  { transition: none; }
 }
+
+/* ---------------------------------------------------------------------------
+   On Point Kids (ECD A to Stage 2). Its own bright, rounded look, scoped to
+   .kids-theme so nothing else in the app changes. No downloaded fonts: a
+   rounded system font where the phone has one.
+   --------------------------------------------------------------------------- */
+.kids-theme {
+  background: linear-gradient(180deg, #FFF4C7 0%, #DDF4FF 100%);
+  color: #2D2A5A;
+  font-family: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", "Nunito", "Trebuchet MS", system-ui, sans-serif;
+}
+
+@keyframes kids-hop {
+  0%, 100% { transform: translateY(0); }
+  40% { transform: translateY(-14px); }
+  70% { transform: translateY(-4px); }
+}
+.kids-hop { animation: kids-hop 0.6s ease-out 2; }
+
+@keyframes kids-tilt {
+  0%, 100% { transform: rotate(0); }
+  50% { transform: rotate(-8deg); }
+}
+.kids-tilt { animation: kids-tilt 0.8s ease-in-out 1; }
+
+@keyframes kids-wiggle {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  75% { transform: translateX(4px); }
+}
+.kids-wiggle { animation: kids-wiggle 0.3s ease-in-out 2; }
+
+@keyframes kids-star-fall {
+  0% { transform: translateY(-60px) scale(0.4); opacity: 0; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+.kids-star-fall { animation: kids-star-fall 0.5s ease-out both; }
+
+/* A child or carer who has asked for less movement gets none. */
+@media (prefers-reduced-motion: reduce) {
+  .kids-hop, .kids-tilt, .kids-wiggle, .kids-star-fall { animation: none; }
+}

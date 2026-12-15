@@ -47,6 +47,10 @@ import PenaltyShootout from "@/pages/student/penalty-shootout";
 import TargetBlaster from "@/pages/student/target-blaster";
 import CertificatesPage from "@/pages/student/certificates";
 import CertificatePage from "@/pages/student/certificate";
+import KidsHome from "@/pages/kids/home";
+import KidsLessons from "@/pages/kids/lessons";
+import KidsPlay from "@/pages/kids/play";
+import { isKidsForm } from "@shared/schema";
 import MostImprovedPage from "@/pages/teacher/most-improved";
 import ReportCardsPage from "@/pages/teacher/report-cards";
 // Dream World is retired. Its pages (dream-world, visit, town-view, certificate)
@@ -99,7 +103,11 @@ function Router() {
       <Route path="/parent/work/:submissionId" component={ParentWorkDetail} />
       <Route path="/parent/support" component={ParentSupport} />
       <Route path="/student/login" component={StudentLogin} />
-      <Route path="/student/dashboard" component={StudentDashboard} />
+      <Route path="/student/dashboard" component={StudentHome} />
+      {/* On Point Kids, for ECD A to Stage 2. Each page sends anyone else away. */}
+      <Route path="/kids" component={KidsHome} />
+      <Route path="/kids/lessons" component={KidsLessons} />
+      <Route path="/kids/play/:id" component={KidsPlay} />
       <Route path="/student/submit/:id" component={SubmitAssignment} />
       <Route path="/student/results/:id" component={ViewResults} />
       <Route path="/student/resources" component={StudentResources} />
@@ -126,6 +134,16 @@ function Router() {
       <Route component={NotFound} />
     </Switch>
   );
+}
+
+/**
+ * A pupil's home screen. The youngest classes have their own, On Point Kids;
+ * everyone else keeps the normal one. Signing in always lands here.
+ */
+function StudentHome() {
+  const { student } = useAuth();
+  if (student && isKidsForm(student.form)) return <Redirect to="/kids" />;
+  return <StudentDashboard />;
 }
 
 /** Sends a learner's waiting homework from whichever page they are on. */

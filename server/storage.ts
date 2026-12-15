@@ -14,7 +14,7 @@ export function normaliseName(name: string): string {
 // the right database (SQLite or PostgreSQL) at runtime.
 import {
   db,
-  teachers, students, parents, assignments, submissions, marks, resources, announcements, lessons, exportLogs, studentRewards, studentXp, studentStreaks, dreamWorld, penaltyBest, gamePlays, blasterBest, questionBank, certificates, reportSettings, reportComments, onlineLessons,
+  teachers, students, parents, assignments, submissions, marks, resources, announcements, lessons, exportLogs, studentRewards, studentXp, studentStreaks, dreamWorld, penaltyBest, gamePlays, blasterBest, questionBank, certificates, reportSettings, reportComments, onlineLessons, kidsStars,
 } from "./db";
 // The TypeScript types are the same for both databases, so they come from the shared schema.
 import {
@@ -36,6 +36,7 @@ import {
   type PenaltyBest, type InsertPenaltyBest,
   type GamePlays, type InsertGamePlays,
   type BlasterBest, type InsertBlasterBest,
+  type KidsStarsRow, type InsertKidsStars,
   type QuestionBankRow,
   type CertificateRow, type InsertCertificateRow,
   type ReportSettingsRow, type ReportCommentRow, type InsertReportCommentRow,
@@ -217,6 +218,14 @@ export interface IStorage {
   getBlasterBest(studentId: number): Promise<BlasterBest | undefined>;
   createBlasterBest(row: InsertBlasterBest): Promise<BlasterBest>;
   updateBlasterBest(studentId: number, data: Partial<InsertBlasterBest>): Promise<BlasterBest>;
+
+  // On Point Kids. Every finished set, for one child.
+  getKidsStars(studentId: number): Promise<KidsStarsRow[]>;
+  /**
+   * Write down a finished set. A finish id already stored is not stored again:
+   * the row already there comes back with `isNew: false`.
+   */
+  recordKidsFinish(row: InsertKidsStars): Promise<{ row: KidsStarsRow; isNew: boolean }>;
 
   // Seed data
   seedInitialData(): Promise<void>;
@@ -401,6 +410,7 @@ export class DatabaseStorage implements IStorage {
     await db.delete(blasterBest).where(eq(blasterBest.studentId, id));
     await db.delete(gamePlays).where(eq(gamePlays.studentId, id));
     await db.delete(dreamWorld).where(eq(dreamWorld.studentId, id));
+    await db.delete(kidsStars).where(eq(kidsStars.studentId, id));
 
     await db.delete(students).where(eq(students.id, id));
   }
@@ -1330,6 +1340,26 @@ export class DatabaseStorage implements IStorage {
       .where(eq(blasterBest.studentId, studentId))
       .returning();
     return updated;
+  }
+
+  async getKidsStars(studentId: number): Promise<KidsStarsRow[]> {
+    return db.select().from(kidsStars).where(eq(kidsStars.studentId, studentId));
+  }
+
+  async recordKidsFinish(row: InsertKidsStars): Promise<{ row: KidsStarsRow; isNew: boolean }> {
+    const findIt = async () =>
+      (await db.select().from(kidsStars).where(eq(kidsStars.clientFinishId, row.clientFinishId)))[0];
+    const existing = await findIt();
+    if (existing) return { row: existing, isNew: false };
+    try {
+      const [created] = await db.insert(kidsStars).values(row).returning();
+      return { row: created, isNew: true };
+    } catch (error) {
+      // Two copies arriving together: the unique id let one in. Hand back that one.
+      const winner = await findIt();
+      if (winner) return { row: winner, isNew: false };
+      throw error;
+    }
   }
 
   async getExportLogs(teacherEmail: string, limit = 20): Promise<ExportLog[]> {

@@ -1613,10 +1613,89 @@ write) changes neither the notes nor the lesson — both writes keep the class
 check inside the UPDATE, not only before it. Between 23:30 and midnight school
 time the run FAILS saying so.
 
+## On Point Kids (ECD A, ECD B, Stage 1, Stage 2)
+
+A bright, playful area for the youngest learners, many of whom cannot read yet:
+pictures, sounds, big buttons and very little text. A pupil in one of these
+classes is sent to `/kids` instead of the normal home screen (`StudentHome` in
+`App.tsx`); every Kids page sends anyone else back. Older pupils are unaffected.
+
+- `shared/kids-activities.ts` — the activity sets, as data, the star rule, and
+  `problemsWithSet()`. Pure.
+- `client/src/components/kids/` — `KidsShell` (its own theme and the top bar:
+  Home, My lessons, stars, avatar with language and Sign out), `Leo` (the lion,
+  three moods, CSS only), `LookAndSay` (the activity layout).
+- `client/src/pages/kids/` — home, lessons, play.
+- `client/src/lib/kids-sound.ts` — speech and chimes.
+- `client/public/kids/pictures/` — the 16 built-in pictures, drawn as SVG.
+- `.kids-theme` in `index.css` — the colours, font and the few small movements,
+  all scoped so nothing else changes. Turned off for reduced motion.
+
+**A new set is new data, not new code.** A set is rounds of four picture cards;
+each card has a picture, what to say, the choices and the right one, **in each
+language**: a bus is an "autocarro", so its first letter is "a" in Portuguese.
+Only the "firstLetter" kind exists; counting, matching or "tap the picture"
+would reuse the card layout as new kinds. Never change a set's `id`: stars are
+stored against it. `npm run check:kids` runs `problemsWithSet()` over every set,
+including that each answer really is the first letter of its word, accents
+removed (árvore → a).
+
+**Marking happens on the phone, on purpose.** Unlike homework, the answers are
+in the page: the answer is the first letter of a word under a picture, so hiding
+it protects nothing, and "Check answers" is instant and survives a dropped
+signal. That is a decision for these built-in sets only. A set a teacher writes
+later is real assessment and should be marked on the server.
+
+**Stars.** One per round all right at the first "Check answers", never fewer
+than one for finishing: up to four a set. Every finish counts. The server checks
+the set exists and the number is possible, and stores one row per finish in
+`kids_stars` (created at start-up on both databases). The device names each
+finish (`clientFinishId`, UNIQUE), as offline homework does, so a double tap or
+"Save my stars" after a failed send counts once, and an id belonging to another
+pupil is refused. Stars buy nothing yet, so a child could send any possible
+number; **if they ever buy something, the server must count the tries itself.**
+`GET`/`POST /api/kids/stars` read the class from the pupil's own row and answer
+403 to anybody who is not in a Kids class, teachers included.
+
+**Speech is the phone's own** (`speechSynthesis`), slowed down, European
+Portuguese voice first. With no voice for the language the screen says so and
+shows the words, rather than offering a silent button. The voice differs from
+phone to phone, and **Nyungwe has no built-in voice anywhere**: recordings from
+the future teacher studio are the way to that. The chimes are Web Audio notes,
+not files.
+
+**What the young classes do NOT have yet**, on purpose: homework, resources,
+announcements, lessons and the question bank keep their own six-class lists, and
+the server still refuses homework for a Kids class. The games stay Stages 3-6
+(`isPrimaryForm` does not include Kids classes). Sign-in is still a typed name
+and password, which a child who cannot read cannot do: the QR card or a grown-up
+is the way in for now. The parent portal has not been designed for these
+children. No offline downloads, no unlockable adventures.
+
+### Proving it — `npm run check:kids`
+
+`script/check-kids.ts`. Without a server: every set is playable and right in
+both languages, every picture is on disk and used, the checker catches a broken
+set, the star rule on its edges, and the ten classes. With `npm run dev`: an
+administrator adds Amara (ECD A), Tino (Stage 2) and Rudo (Stage 4), moves Tino
+to Stage 1 and back, and homework for ECD A is still refused. Signed out is 401;
+Rudo, a teacher and Amara's parent get 403; Amara saves 3 stars, the same finish
+again and five at once count once, impossible stars are refused, and Tino
+sending her finish id is refused. Then in a real browser, with the phone's
+speech replaced by a recorder: Amara lands in Kids, plays a set (a wrong letter,
+a gentle try again, then right), earns 3 stars that survive a reload, loses the
+connection as a set ends and saves the stars once it returns, plays in
+Portuguese (autocarro, the letter a), and a phone with no Portuguese voice shows
+the words. Rudo signs in to his normal home screen and cannot open Kids; Tino on
+the same phone sees his own stars. Removing a pupil removes their stars. 118
+checks.
+
 ## Classes (forms)
 
-Assignments and students are grouped by class:
+Assignments and students are grouped by class. One list, `formEnum` in
+`shared/schema.ts`; adding and editing a pupil use it.
 
+- **On Point Kids:** ECD A, ECD B, Stage 1, Stage 2 (`KIDS_FORMS`)
 - **Primary:** Stage 3, Stage 4, Stage 5, Stage 6
 - **Secondary:** Form 1, Form 2
 
@@ -1847,7 +1926,8 @@ then a teacher's dashboard and a parent's portal — checking at each step that
 the interface changed and the teacher's own words did not. It then walks
 fourteen more screens, checking each says the Portuguese and not the English,
 and follows one server refusal, one form complaint and one marked answer the
-whole way. 84 checks.
+whole way. It also walks the three On Point Kids screens as an ECD A child. 90
+checks.
 
 The walk is grouped by **who is signed in**, and signs in again before each
 group. The three portals share one browser, and `setSessionRole()` gives a
