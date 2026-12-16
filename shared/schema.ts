@@ -770,7 +770,8 @@ export const kidsActivities = pgTable("kids_activities", {
   form: text("form").notNull(),            // one Kids class, e.g. "ECD A"
   subject: text("subject").notNull(),      // a subject code, e.g. "ENGLISH"
   language: text("language").notNull(),    // "en" or "pt": the one it is written in
-  // "firstLetter" (Look and say) or "count" (Count the objects). Added after the
+  // "firstLetter" (Look and say), "count" (Count the objects) or "match" (Match
+  // the pairs). Added after the
   // table first shipped, so nullable with NO default: an older row reads NULL,
   // and NULL is read as Look and say, the only kind there was. No row rewritten.
   kind: text("kind"),
@@ -788,7 +789,8 @@ export const kidsActivities = pgTable("kids_activities", {
 /** One stored round of either kind. checkStudioActivity() decides what is written. */
 export type KidsActivityRoundJson =
   | { cards: Array<{ picture: string; word: string; choices: string[]; answer: string }> }
-  | { picture: string; count: number; choices: number[]; question: string };
+  | { picture: string; count: number; choices: number[]; question: string }
+  | { pairs: Array<{ picture: string; word: string }> };
 
 export type KidsActivityRow = typeof kidsActivities.$inferSelect;
 export type InsertKidsActivity = typeof kidsActivities.$inferInsert;

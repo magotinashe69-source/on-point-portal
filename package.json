@@ -25,6 +25,7 @@
     "check:kids": "tsx script/check-kids.ts",
     "check:kids-studio": "tsx script/check-kids-studio.ts",
     "check:kids-count": "tsx script/check-kids-count.ts",
+    "check:kids-match": "tsx script/check-kids-match.ts",
     "check:lesson-notes": "tsx script/check-lesson-notes.ts",
     "backfill:feedback": "tsx script/backfill-feedback.ts",
     "backup:db": "tsx script/backup-db.ts",

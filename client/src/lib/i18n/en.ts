@@ -1073,12 +1073,15 @@ export const en = {
     starsNotSaved: "Your stars were not saved.",
     saveAgain: "Save my stars",
     numberButton: (n: number) => `Number ${n}`,
+    // Match the pairs: a picture card's name for a screen reader. Not its word,
+    // which would give the answer away.
+    matchPicture: (n: number) => `Picture ${n}`,
   },
 
   // The Kids studio: a teacher makes a "Look and say" activity by filling a form.
   kidsStudio: {
     title: "Kids activities",
-    subtitle: "Make an activity for your Kids classes: Look and say (tap each word's first letter) or Count the objects (tap how many there are).",
+    subtitle: "Make an activity for your Kids classes: Look and say (tap each word's first letter), Count the objects (tap how many there are) or Match the pairs (join each picture to its word).",
     childrenNote: "The children in the class see it on My lessons in On Point Kids.",
     noClasses: "You have no Kids class yet (ECD A, ECD B, Stage 1 or Stage 2). Ask an administrator to give you one on the Staff screen.",
     newTitle: "New activity",
@@ -1099,13 +1102,15 @@ export const en = {
     lettersLabel: "Letters to choose from",
     rightLetterLabel: "Tap the right letter",
     kindLabel: "Type of activity",
-    kinds: { firstLetter: "Look and say", count: "Count the objects" },
+    kinds: { firstLetter: "Look and say", count: "Count the objects", match: "Match the pairs" },
     kindHint: "Changing the type starts the rounds again.",
     pictureLabel: "Picture",
     howManyLabel: "How many to show",
     numbersLabel: "Number buttons",
     rightNumberNote: (n: number) => `The right number is ${n}: how many are shown.`,
     questionLabel: "Question (written, and read out by the Listen button)",
+    matchWordLabel: "Its word",
+    matchHint: "Three pictures and their words. The children see the words in a mixed order and join each picture to its word.",
     preview: "Preview",
     previewNote: "This is what the children see. Nothing is saved and no stars are given.",
     previewFinished: (n: number) => (n === 1 ? "Finished, with 1 star." : `Finished, with ${n} stars.`),
@@ -1154,6 +1159,9 @@ export const en = {
       countNotAChoice: "the right number (how many are shown) must be one of the buttons.",
       noQuestion: "type the question.",
       questionTooLong: "the question is too long (100 characters at most).",
+      wrongNumberOfPairs: "each round needs exactly 3 pictures.",
+      samePictureTwice: "the same picture is there twice.",
+      sameWordTwice: "two pictures have the same word, so either would match.",
     },
   },
 

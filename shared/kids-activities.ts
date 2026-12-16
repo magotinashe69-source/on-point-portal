@@ -9,15 +9,17 @@
  *     say aloud and big letters; tap each word's first letter.
  *   * "count" (Count the objects): one picture shown several times, "How many
  *     apples?", and big number buttons; tap the number.
- * Stars work the same for both: one per round right first time.
+ *   * "match" (Match the pairs): three pictures and their words, the words in
+ *     a mixed order; tap a picture, then its word, to join them.
+ * Stars work the same for all three: one per round right first time.
  *
  * Everything that is said or chosen is given per language, because the answer
  * changes with the language: a bus is an "autocarro" in Portuguese, so its first
  * letter is "a", not "b". Letters are lower case, as children first meet them.
  *
  * The answers are in the page on purpose, unlike homework. The answer here is
- * the first letter of a word under a picture, or the number of pictures on the
- * screen, so hiding it protects nothing,
+ * the first letter of a word under a picture, the number of pictures on the
+ * screen, or a picture's own word, so hiding it protects nothing,
  * and marking on the phone means "Check answers" is instant and keeps working
  * if the signal drops mid-round. Stars buy nothing yet, so they are not
  * protected either. If they ever buy something, the server must count the
@@ -70,8 +72,20 @@ export interface CountRound {
   question: InEachLanguage<string>;
 }
 
+/** One pair in Match the pairs: a picture and its word. */
+export interface MatchPair {
+  picture: KidsPicture;
+  /** Written on the word card, and said aloud when the card is tapped. */
+  word: InEachLanguage<string>;
+}
+
+/** One round of Match the pairs. The words are shown in a mixed order. */
+export interface MatchRound {
+  pairs: MatchPair[];
+}
+
 /** The kinds of activity. Each has its own screen; the stars work the same. */
-export type KidsKind = "firstLetter" | "count";
+export type KidsKind = "firstLetter" | "count" | "match";
 
 interface KidsSetBase {
   /** Stored with the stars, so never change one once it is in use. */
@@ -100,7 +114,13 @@ export interface CountSet extends KidsSetBase {
   rounds: CountRound[];
 }
 
-export type KidsSet = LetterSet | CountSet;
+/** Match the pairs: join each picture to its word. */
+export interface MatchSet extends KidsSetBase {
+  kind: "match";
+  rounds: MatchRound[];
+}
+
+export type KidsSet = LetterSet | CountSet | MatchSet;
 
 // --- The words ---
 //
@@ -218,6 +238,44 @@ function countRound(picture: KidsPicture, count: number, choices: number[]): Cou
   return { picture, count, choices, question: COUNT_QUESTIONS[picture] };
 }
 
+// --- Matching ---
+
+export const MATCH_INSTRUCTION: InEachLanguage<string> = {
+  en: "Match each picture to its word.",
+  pt: "Liga cada imagem à sua palavra.",
+};
+
+/** Every round of Match the pairs has this many pictures, and as many words. */
+export const PAIRS_PER_ROUND = 3;
+
+/**
+ * Is a picture joined to the right word? Each word card carries the number of
+ * the pair it belongs to, so this is right only when the two numbers agree.
+ * The screen and the tests both ask this.
+ */
+export function markMatch(pictureIndex: number, wordPairIndex: number): boolean {
+  return pictureIndex === wordPairIndex;
+}
+
+/**
+ * The order the word cards are shown in: pair numbers, mixed so that NO word
+ * sits beside its own picture (a child must look, not just tap across).
+ * Sattolo's shuffle, which only ever makes one big loop, so nothing stays put.
+ * `random` is passed in so a test can check every outcome.
+ */
+export function mixedWordOrder(count: number, random: () => number = Math.random): number[] {
+  const order = Array.from({ length: count }, (_, i) => i);
+  for (let i = count - 1; i > 0; i--) {
+    const j = Math.floor(random() * i); // 0 to i-1: never i itself
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  return order;
+}
+
+function matchRound(...pictures: KidsPicture[]): MatchRound {
+  return { pairs: pictures.map((picture) => ({ picture, word: { en: WORDS[picture].en.word, pt: WORDS[picture].pt.word } })) };
+}
+
 // --- The sets ---
 //
 // Two sets from the same sixteen pictures, grouped differently: proof that a
@@ -260,11 +318,25 @@ export const KIDS_SETS: KidsSet[] = [
       countRound("star", 6, [6, 8, 7]),
     ],
   },
+  {
+    id: "match-with-leo-1",
+    kind: "match",
+    title: { en: "Match with Leo 1", pt: "Liga com o Leo 1" },
+    instruction: MATCH_INSTRUCTION,
+    rounds: [
+      matchRound("cat", "dog", "fish"),
+      matchRound("sun", "moon", "star"),
+      matchRound("apple", "egg", "ball"),
+      matchRound("bus", "car", "house"),
+    ],
+  },
 ];
 
 /** The picture on an activity's tile: the first one it shows. */
 export function setPicture(set: KidsSet): KidsPicture {
-  return set.kind === "count" ? set.rounds[0].picture : set.rounds[0].cards[0].picture;
+  if (set.kind === "count") return set.rounds[0].picture;
+  if (set.kind === "match") return set.rounds[0].pairs[0].picture;
+  return set.rounds[0].cards[0].picture;
 }
 
 export function findKidsSet(id: string): KidsSet | undefined {
@@ -329,6 +401,34 @@ export function problemsWithSet(set: KidsSet): string[] {
       }
       if (round.question.pt.trim().toLowerCase() === round.question.en.trim().toLowerCase()) {
         problems.push(`${where}: the Portuguese question is the English one`);
+      }
+    });
+    return problems;
+  }
+  if (set.kind === "match") {
+    set.rounds.forEach((round, r) => {
+      const where = `${set.id} round ${r + 1}`;
+      for (const pair of round.pairs) {
+        if (!(KIDS_PICTURES as readonly string[]).includes(pair.picture)) problems.push(`${where} ${pair.picture}: no such picture`);
+        if (pair.word.pt.trim().toLowerCase() === pair.word.en.trim().toLowerCase()) {
+          problems.push(`${where} ${pair.picture}: the Portuguese word is the English one`);
+        }
+      }
+      // The same rules as a teacher's round, written out in English.
+      for (const language of ["en", "pt"] as const) {
+        const pairs = round.pairs.map((p) => ({ picture: p.picture, word: p.word[language] ?? "" }));
+        for (const { code, pair } of matchRoundProblems(pairs)) {
+          const english: Record<MatchRoundProblem, string> = {
+            wrongNumberOfPairs: `${round.pairs.length} pairs, not ${PAIRS_PER_ROUND}`,
+            samePictureTwice: "the same picture twice",
+            sameWordTwice: `the same ${language} word twice`,
+            noWord: `no ${language} word`,
+            wordTooLong: `the ${language} word is too long`,
+          };
+          if (language === "en" || code === "sameWordTwice" || code === "noWord" || code === "wordTooLong") {
+            problems.push(`${where}${pair ? ` pair ${pair}` : ""}: ${english[code]}`);
+          }
+        }
       }
     });
     return problems;
@@ -417,6 +517,28 @@ export function countRoundProblems(count: number, choices: number[], question: s
   return problems;
 }
 
+export type MatchRoundProblem = "wrongNumberOfPairs" | "samePictureTwice" | "sameWordTwice" | "noWord" | "wordTooLong";
+
+/**
+ * Everything wrong with one matching round, as names, for the built-in check
+ * and the teacher's form alike. `pair` (counted from 1) says which pair, when
+ * the problem belongs to one. Empty means the round is fine.
+ */
+export function matchRoundProblems(pairs: { picture: string; word: string }[]): { code: MatchRoundProblem; pair?: number }[] {
+  const problems: { code: MatchRoundProblem; pair?: number }[] = [];
+  if (pairs.length !== PAIRS_PER_ROUND) problems.push({ code: "wrongNumberOfPairs" });
+  const pictures = pairs.map((p) => p.picture).filter(Boolean);
+  if (new Set(pictures).size !== pictures.length) problems.push({ code: "samePictureTwice" });
+  // Two cards saying the same word would make one picture match either.
+  const words = pairs.map((p) => p.word.trim().toLowerCase()).filter(Boolean);
+  if (new Set(words).size !== words.length) problems.push({ code: "sameWordTwice" });
+  pairs.forEach((p, i) => {
+    if (!p.word.trim()) problems.push({ code: "noWord", pair: i + 1 });
+    if (p.word.trim().length > MAX_WORD_LENGTH) problems.push({ code: "wordTooLong", pair: i + 1 });
+  });
+  return problems;
+}
+
 // --- Activities a teacher makes, in the Kids studio ---
 //
 // A teacher fills in a form at /teacher/kids-activities and what comes out is
@@ -443,6 +565,12 @@ export interface StudioCard {
   answer: string;
 }
 
+/** One matching pair, as the teacher filled it in. */
+export interface StudioMatchPair {
+  picture: KidsPicture;
+  word: string;
+}
+
 /** One counting round, as the teacher filled it in. The right number is `count`. */
 export interface StudioCountRound {
   picture: KidsPicture;
@@ -462,13 +590,14 @@ interface StudioBase {
 /** Everything the teacher's form sends: what is stored, less who and when. */
 export type StudioActivityDetails =
   | (StudioBase & { kind: "firstLetter"; rounds: { cards: StudioCard[] }[] })
-  | (StudioBase & { kind: "count"; rounds: StudioCountRound[] });
+  | (StudioBase & { kind: "count"; rounds: StudioCountRound[] })
+  | (StudioBase & { kind: "match"; rounds: { pairs: StudioMatchPair[] }[] });
 
 export type StudioProblemCode =
   | "chooseKind" | "chooseClass" | "chooseSubject" | "chooseLanguage"
   | "noTitle" | "titleTooLong" | "noInstruction" | "instructionTooLong"
   | "noRounds" | "tooManyRounds" | "notFourCards" | "noPicture"
-  | LetterCardProblem | CountRoundProblem;
+  | LetterCardProblem | CountRoundProblem | MatchRoundProblem;
 
 /** A problem, and where it is: round and card count from 1, as a teacher would. */
 export interface StudioProblem {
@@ -485,6 +614,11 @@ export interface StudioProblem {
 export function suggestedCard(picture: KidsPicture, language: KidsLanguage): StudioCard {
   const { word, choices } = WORDS[picture][language];
   return { picture, word, choices: [...choices], answer: firstLetter(word) };
+}
+
+/** The pair the form starts with when a teacher picks a picture: its own word, in the activity's language. */
+export function suggestedMatchPair(picture: KidsPicture, language: KidsLanguage): StudioMatchPair {
+  return { picture, word: WORDS[picture][language].word };
 }
 
 /**
@@ -517,7 +651,7 @@ export function checkStudioActivity(input: unknown):
   const problems: StudioProblem[] = [];
 
   // No kind at all is Look and say: the only kind there was before counting.
-  const kind = raw.kind === "count" ? "count"
+  const kind = raw.kind === "count" || raw.kind === "match" ? raw.kind
     : raw.kind === undefined || raw.kind === null || raw.kind === "firstLetter" ? "firstLetter" : null;
   if (!kind) problems.push({ code: "chooseKind" });
 
@@ -552,7 +686,24 @@ export function checkStudioActivity(input: unknown):
     return { picture: picture as KidsPicture, count, choices, question };
   });
 
-  const rounds = kind === "count" ? [] : rawRounds.slice(0, MAX_STUDIO_ROUNDS).map((rawRound, r) => {
+  // Matching: three pictures, each with its word, a round.
+  const matchRounds = kind !== "match" ? [] : rawRounds.slice(0, MAX_STUDIO_ROUNDS).map((rawRound, r) => {
+    const rawPairs = rawRound && Array.isArray((rawRound as { pairs?: unknown }).pairs)
+      ? (rawRound as { pairs: unknown[] }).pairs : [];
+    // A few too many are still read, so "wrong number of pairs" is what is said.
+    const pairs = rawPairs.slice(0, 10).map((rawPair, p) => {
+      const pair = (rawPair && typeof rawPair === "object" ? rawPair : {}) as Record<string, unknown>;
+      const picture = text(pair.picture);
+      if (!(KIDS_PICTURES as readonly string[]).includes(picture)) problems.push({ code: "noPicture", round: r + 1, card: p + 1 });
+      return { picture: picture as KidsPicture, word: text(pair.word) };
+    });
+    for (const { code, pair } of matchRoundProblems(pairs)) {
+      problems.push({ code, round: r + 1, ...(pair ? { card: pair } : {}) });
+    }
+    return { pairs };
+  });
+
+  const rounds = kind !== "firstLetter" ? [] : rawRounds.slice(0, MAX_STUDIO_ROUNDS).map((rawRound, r) => {
     const rawCards = rawRound && Array.isArray((rawRound as { cards?: unknown }).cards)
       ? (rawRound as { cards: unknown[] }).cards : [];
     if (rawCards.length !== CARDS_PER_ROUND) problems.push({ code: "notFourCards", round: r + 1 });
@@ -572,7 +723,9 @@ export function checkStudioActivity(input: unknown):
 
   if (problems.length > 0 || !language || !kind) return { ok: false, problems };
   const base = { form, subject, language, title, instruction };
-  return { ok: true, details: kind === "count" ? { ...base, kind, rounds: countRounds } : { ...base, kind, rounds } };
+  if (kind === "count") return { ok: true, details: { ...base, kind, rounds: countRounds } };
+  if (kind === "match") return { ok: true, details: { ...base, kind, rounds: matchRounds } };
+  return { ok: true, details: { ...base, kind, rounds } };
 }
 
 /** "teacher-12": the set id a teacher's activity is played and starred under. */
@@ -605,6 +758,15 @@ export function studioActivityToSet(id: number, details: StudioActivityDetails):
       kind: "count",
       rounds: details.rounds.map((round) => ({
         picture: round.picture, count: round.count, choices: round.choices, question: both(round.question),
+      })),
+    };
+  }
+  if (details.kind === "match") {
+    return {
+      ...base,
+      kind: "match",
+      rounds: details.rounds.map((round) => ({
+        pairs: round.pairs.map((pair) => ({ picture: pair.picture, word: both(pair.word) })),
       })),
     };
   }

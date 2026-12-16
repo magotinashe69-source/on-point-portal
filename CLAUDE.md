@@ -1625,8 +1625,8 @@ classes is sent to `/kids` instead of the normal home screen (`StudentHome` in
   `problemsWithSet()`. Pure.
 - `client/src/components/kids/` — `KidsShell` (its own theme and the top bar:
   Home, My lessons, stars, avatar with language and Sign out), `Leo` (the lion,
-  three moods, CSS only), `LookAndSay` and `CountObjects` (the two games),
-  `ActivityParts` (the progress bar and Listen row both games share).
+  three moods, CSS only), `LookAndSay`, `CountObjects` and `MatchPairs` (the
+  three games), `ActivityParts` (the progress bar and Listen row they share).
 - `client/src/pages/kids/` — home, lessons, play.
 - `client/src/lib/kids-sound.ts` — speech and chimes.
 - `client/public/kids/pictures/` — the 16 built-in pictures, drawn as SVG.
@@ -1636,8 +1636,9 @@ classes is sent to `/kids` instead of the normal home screen (`StudentHome` in
 **A new set is new data, not new code.** A set is rounds of four picture cards;
 each card has a picture, what to say, the choices and the right one, **in each
 language**: a bus is an "autocarro", so its first letter is "a" in Portuguese.
-Two kinds exist: "firstLetter" (Look and say) and "count" (Count the objects,
-below); matching or "tap the picture" would be new kinds the same way. Never change a set's `id`: stars are
+Three kinds exist: "firstLetter" (Look and say), "count" (Count the objects)
+and "match" (Match the pairs), both below; "tap the picture" would be a new
+kind the same way. Never change a set's `id`: stars are
 stored against it. `npm run check:kids` runs `problemsWithSet()` over every set,
 including that each answer really is the first letter of its word, accents
 removed (árvore → a).
@@ -1712,10 +1713,11 @@ nothing else about it changed.
 
 ### The teacher studio — `/teacher/kids-activities`
 
-A teacher makes a Look and say or a Count the objects activity for one of
-their Kids classes by filling in a form, with no coding: the kind, class,
-subject, the activity's language, title, and one to four rounds. Look and say
-also has an instruction and four pictures a round; counting is described below. Picking a picture
+A teacher makes a Look and say, Count the objects or Match the pairs activity
+for one of their Kids classes by filling in a form, with no coding: the kind,
+class, subject, the activity's language, title, and one to four rounds. Look
+and say also has an instruction and four pictures a round; the other two are
+described below. Picking a picture
 fills in its word, three letters and the right one in that language
 (`suggestedCard()`); the teacher can change any of them. **Preview** plays it
 with `LookAndSay`, the children's own screen, saving nothing. Saved, it is on
@@ -1830,6 +1832,57 @@ plays it; Zanele changes it to six apples and Amara sees six; Zanele removes it.
 It fails when marking always says right, or when the class check is removed.
 122 checks.
 
+### Match the pairs
+
+The third game. Three pictures down one side, their words down the other in a
+mixed order. The child taps a picture and then a word (or the word first) to
+join them. Right: both cards take the same colour and a tick, and stay joined.
+Wrong: both wobble, come apart, and a gentle "Try again!"; nothing is lost.
+Next appears when all three are joined. **Tapping a word says it aloud**, so a
+child who cannot read it yet can still play. Stars: one per round with no
+wrong match, never fewer than one for finishing.
+
+- **Data:** `MatchSet` / `MatchRound` / `MatchPair` in
+  `shared/kids-activities.ts` — a picture and its word in each language, three
+  pairs a round (`PAIRS_PER_ROUND`). The words come from `WORDS`, so a new
+  library picture needs nothing more. `markMatch()` is the whole marking rule:
+  each word card carries its pair's number. Built-in set: "Match with Leo 1"
+  (`match-with-leo-1`).
+- **The mixed order:** `mixedWordOrder()` (Sattolo's shuffle) never leaves a
+  word beside its own picture, so a child must look rather than tap across.
+- **Studio:** choose "Match the pairs", then three pictures a round; each word
+  fills in in the activity's language and can be changed. Refused: the same
+  picture twice, two words the same (either would match), a missing word, and
+  anything but three pairs. Component
+  `client/src/components/kids/StudioMatchRound.tsx`.
+- **Storage:** no change: `kids_activities.kind` is `"match"`, the rounds are
+  `{ pairs: [{ picture, word }] }`.
+- **The server names every kind** (`studioDetails()` in `server/routes.ts`).
+  It used to read anything that was not "count" as Look and say; now a row of
+  a kind it does not know is left out of a child's list, and 404 by its id,
+  rather than played on the wrong screen.
+
+### Proving it — `npm run check:kids-match`
+
+`script/check-kids-match.ts`. Without a server: the cat joined to "cat" is
+right and to "dog" wrong; stars 4, 3 and 1; 2000 mixed orders with no word
+beside its picture; the built-in set right in both languages and a broken copy
+caught; eleven kinds of mistake caught, with their round and picture. With
+`npm run dev`, made up: teachers Zanele (ECD A), Tafara (Stage 1), Musa
+(Form 1), administrator Rudo, pupils Amara (ECD A) and Kofi (ECD B). Zanele
+saves one stored as "match"; is refused ECD B with nothing written; Musa can
+make none; she cannot move it; Tafara gets 404 and it is unchanged; the
+database's own update refuses another class; the server refuses the same
+picture twice; Rudo makes a Portuguese one for ECD B. Amara is sent it, Kofi
+not even by id; Kofi's stars and impossible stars are refused; a stored row of
+an unknown kind is never sent. In a real browser: Amara plays "Match with
+Leo 1" — a tapped word is said aloud, a WRONG match comes apart with try again
+and no Next, a RIGHT one stays joined, 3 stars saved over a reload — and in
+Portuguese ("gato"); Zanele builds one in the studio (the same picture twice
+is caught), previews it, saves it; Amara plays it; Zanele changes a word and
+Amara sees it; Zanele removes it. It fails when every match counts as right,
+or when the class check is removed. 116 checks.
+
 ### Proving it — `npm run check:kids`
 
 `script/check-kids.ts`. Without a server: every set is playable and right in
@@ -1846,7 +1899,8 @@ connection as a set ends and saves the stars once it returns, plays in
 Portuguese (autocarro, the letter a), and a phone with no Portuguese voice shows
 the words. Rudo signs in to his normal home screen and cannot open Kids; Tino on
 the same phone sees his own stars. Removing a pupil removes their stars.
-(The letter checks run over the Look and say sets only; counting has its own.)
+(The letter checks run over the Look and say sets only; counting and matching
+have their own.)
 
 The card sign-in, with made-up cards: over HTTP, Kofi's card (ECD B) signs him
 in even read in lower case with spaces, an unknown card signs nobody in, and the
@@ -1860,7 +1914,7 @@ camera both lead to the typed login, where Kofi signs in with no "password is
 set" message over the Kids top bar. An unknown card is a gentle try again. The
 page in Portuguese, and Listen in Portuguese. Rudo (Stage 4) scanning there lands
 on his normal home; the scan on the pupil login still signs him in with its
-usual welcome; and his typed sign-in still shows its message. 155 checks.
+usual welcome; and his typed sign-in still shows its message. 157 checks.
 
 ## Classes (forms)
 
@@ -2099,7 +2153,8 @@ the interface changed and the teacher's own words did not. It then walks
 fifteen more screens (the Kids studio among them), checking each says the Portuguese and not the English,
 and follows one server refusal, one form complaint and one marked answer the
 whole way. It also walks the On Point Kids screens as an ECD A child (the
-counting game among them), and the Kids sign-in as nobody. 98 checks.
+counting and matching games among them), and the Kids sign-in as nobody.
+102 checks.
 
 The walk is grouped by **who is signed in**, and signs in again before each
 group. The three portals share one browser, and `setSessionRole()` gives a

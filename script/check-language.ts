@@ -430,6 +430,7 @@ async function main() {
     // The teacher here is an administrator, so the studio offers every Kids class and shows its form.
     { what: "the Kids studio", path: "/teacher/kids-activities", says: pt.kidsStudio.newTitle, notSays: en.kidsStudio.newTitle },
     { what: "the Kids studio's kinds", path: "/teacher/kids-activities", says: pt.kidsStudio.kinds.count, notSays: en.kidsStudio.kinds.count },
+    { what: "the Kids studio's matching kind", path: "/teacher/kids-activities", says: pt.kidsStudio.kinds.match, notSays: en.kidsStudio.kinds.match },
   ]);
 
   // --- As the parent ---
@@ -457,6 +458,8 @@ async function main() {
     { what: "a Kids activity", path: "/kids/play/look-and-say-1", says: pt.kids.checkAnswers, notSays: en.kids.checkAnswers },
     // The counting game's question is the built-in set's own Portuguese, chosen by the toggle.
     { what: "the counting game", path: "/kids/play/count-with-leo-1", says: "Quantas maçãs?", notSays: "How many apples?" },
+    // The matching game's words are the built-in set's own Portuguese.
+    { what: "the matching game", path: "/kids/play/match-with-leo-1", says: "gato", notSays: "dog" },
   ]);
 
   // The checks below start from this tab's sign-in page, which sends on anyone

@@ -4281,8 +4281,12 @@ export async function registerRoutes(
     return row;
   }
 
-  /** A stored row as the details the shared code works with. */
-  function studioDetails(row: KidsActivityRow): StudioActivityDetails {
+  /**
+   * A stored row as the details the shared code works with, or null for a
+   * kind this server does not know. Every kind is named: guessing would play
+   * one game's rounds on another game's screen.
+   */
+  function studioDetails(row: KidsActivityRow): StudioActivityDetails | null {
     const base = {
       form: row.form,
       subject: row.subject,
@@ -4290,18 +4294,25 @@ export async function registerRoutes(
       title: row.title,
       instruction: row.instruction,
     };
+    if (row.kind === "count") {
+      return { ...base, kind: "count", rounds: row.rounds as Extract<StudioActivityDetails, { kind: "count" }>["rounds"] };
+    }
+    if (row.kind === "match") {
+      return { ...base, kind: "match", rounds: row.rounds as Extract<StudioActivityDetails, { kind: "match" }>["rounds"] };
+    }
     // NULL is an activity saved before counting existed: Look and say.
-    return row.kind === "count"
-      ? { ...base, kind: "count", rounds: row.rounds as Extract<StudioActivityDetails, { kind: "count" }>["rounds"] }
-      : { ...base, kind: "firstLetter", rounds: row.rounds as Extract<StudioActivityDetails, { kind: "firstLetter" }>["rounds"] };
+    if (row.kind === null || row.kind === "firstLetter") {
+      return { ...base, kind: "firstLetter", rounds: row.rounds as Extract<StudioActivityDetails, { kind: "firstLetter" }>["rounds"] };
+    }
+    return null;
   }
 
   /** "teacher-12" as a playable set, if it is in this pupil's own class. */
   async function studioSetForPupil(setId: string, student: Student): Promise<KidsSet | undefined> {
     const id = studioIdFrom(setId);
     const row = id === null ? undefined : await storage.getKidsActivity(id);
-    if (!row || row.form !== student.form) return undefined;
-    return studioActivityToSet(row.id, studioDetails(row));
+    const details = row && row.form === student.form ? studioDetails(row) : null;
+    return row && details ? studioActivityToSet(row.id, details) : undefined;
   }
 
   // The teacher's Kids classes, and every activity in them.
@@ -4389,7 +4400,12 @@ export async function registerRoutes(
       const student = await kidsPupil(req, res);
       if (!student) return;
       const rows = await storage.getKidsActivitiesForClasses([student.form]);
-      res.json({ success: true, activities: rows.map((row) => studioActivityToSet(row.id, studioDetails(row))) });
+      // An activity of a kind this server does not know is left out, not guessed at.
+      const activities = rows.flatMap((row) => {
+        const details = studioDetails(row);
+        return details ? [studioActivityToSet(row.id, details)] : [];
+      });
+      res.json({ success: true, activities });
     } catch (error) {
       console.error("Kids activities error:", error);
       res.status(500).json({ success: false, ...say("serverError") });
