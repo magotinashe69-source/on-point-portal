@@ -427,6 +427,8 @@ async function main() {
     { what: "the teacher's resources", path: "/teacher/resources", says: pt.teacherLibrary.resources, notSays: en.teacherLibrary.resources },
     { what: "the export", path: "/teacher/export", says: pt.exportData.title, notSays: en.exportData.title },
     { what: "report cards", path: "/teacher/report-cards", says: pt.reportCard.title, notSays: en.reportCard.title },
+    // The teacher here is an administrator, so the studio offers every Kids class and shows its form.
+    { what: "the Kids studio", path: "/teacher/kids-activities", says: pt.kidsStudio.newTitle, notSays: en.kidsStudio.newTitle },
   ]);
 
   // --- As the parent ---

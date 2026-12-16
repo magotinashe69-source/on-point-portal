@@ -380,6 +380,20 @@ export const kidsStars = sqliteTable("kids_stars", {
   earnedAt: timestamp("earned_at").notNull().$defaultFn(() => new Date()),
 });
 
+// Activities a teacher made in the Kids studio. See the PostgreSQL version in schema.ts.
+export const kidsActivities = sqliteTable("kids_activities", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  form: text("form").notNull(),
+  subject: text("subject").notNull(),
+  language: text("language").notNull(),
+  title: text("title").notNull(),
+  instruction: text("instruction").notNull(),
+  rounds: text("rounds", { mode: "json" }).$type<Array<{ cards: Array<{ picture: string; word: string; choices: string[]; answer: string }> }>>().notNull(),
+  createdById: integer("created_by_id").notNull(),
+  createdAt: timestamp("created_at").notNull().$defaultFn(() => new Date()),
+  updatedAt: timestamp("updated_at").notNull().$defaultFn(() => new Date()),
+});
+
 export const reportComments = sqliteTable("report_comments", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   studentId: integer("student_id").notNull().references(() => students.id),
@@ -686,4 +700,17 @@ CREATE TABLE IF NOT EXISTS kids_stars (
   earned_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS kids_stars_by_pupil ON kids_stars (student_id);
+CREATE TABLE IF NOT EXISTS kids_activities (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  form TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  language TEXT NOT NULL,
+  title TEXT NOT NULL,
+  instruction TEXT NOT NULL,
+  rounds TEXT NOT NULL,
+  created_by_id INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS kids_activities_by_class ON kids_activities (form);
 `;

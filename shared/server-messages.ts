@@ -162,6 +162,9 @@ export const SERVER_TEXT = {
   kidsUnknownSet: "That activity was not found.",
   kidsImpossibleStars: "That is not a number of stars this activity can give.",
   kidsFinishNotYours: "That finished activity belongs to another pupil.",
+  kidsActivityNotYourClass: "You can only make Kids activities for your own classes. Ask an administrator to give you this class on the Staff screen.",
+  kidsActivityNotFound: "That Kids activity was not found.",
+  kidsActivityInvalid: "The activity is not finished yet. Check the boxes marked in red.",
   notesLinkNotAllowed: "The notes link must be a Google Drive or Google Docs link, or a link to a PDF ending in .pdf. It must start with https://.",
 
   // --- Things that went right ---

@@ -762,6 +762,27 @@ export const insertKidsStarsSchema = createInsertSchema(kidsStars).omit({ id: tr
 export type KidsStarsRow = typeof kidsStars.$inferSelect;
 export type InsertKidsStars = z.infer<typeof insertKidsStarsSchema>;
 
+// On Point Kids: an activity a teacher made in the Kids studio, for one class.
+// What it holds is checked by checkStudioActivity() in shared/kids-activities.ts
+// before it is written. Its stars go in kids_stars as "teacher-<id>".
+export const kidsActivities = pgTable("kids_activities", {
+  id: serial("id").primaryKey(),
+  form: text("form").notNull(),            // one Kids class, e.g. "ECD A"
+  subject: text("subject").notNull(),      // a subject code, e.g. "ENGLISH"
+  language: text("language").notNull(),    // "en" or "pt": the one it is written in
+  title: text("title").notNull(),
+  instruction: text("instruction").notNull(),
+  // The rounds of four picture cards, each with its word, letters and right letter.
+  rounds: jsonb("rounds").$type<Array<{ cards: Array<{ picture: string; word: string; choices: string[]; answer: string }> }>>().notNull(),
+  // Who made it. Taken from the teacher's session, never from the browser.
+  createdById: integer("created_by_id").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export type KidsActivityRow = typeof kidsActivities.$inferSelect;
+export type InsertKidsActivity = typeof kidsActivities.$inferInsert;
+
 export const reportComments = pgTable("report_comments", {
   id: serial("id").primaryKey(),
   studentId: integer("student_id").notNull().references(() => students.id),

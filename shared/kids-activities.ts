@@ -23,6 +23,8 @@
  * Pure: no database, no browser.
  */
 
+import { KIDS_FORMS, subjectEnum } from "./schema";
+
 export type KidsLanguage = "en" | "pt";
 export type InEachLanguage<T> = Record<KidsLanguage, T>;
 
@@ -59,6 +61,13 @@ export interface KidsSet {
   /** What the big Listen button says. */
   instruction: InEachLanguage<string>;
   rounds: KidsRound[];
+  /**
+   * Only on an activity a teacher made in the studio: the one language it was
+   * written in. It is shown and spoken in that language whatever the phone is
+   * set to, because what a teacher types is never translated. The built-in
+   * sets have none, and follow the phone.
+   */
+  language?: KidsLanguage;
 }
 
 // --- The words ---
@@ -88,6 +97,11 @@ const WORDS: Record<KidsPicture, InEachLanguage<WordEntry>> = {
   house: { en: { word: "house", choices: ["m", "n", "h"] }, pt: { word: "casa",      choices: ["c", "k", "s"] } },
 };
 
+/** The word that goes with a picture, so the teacher's form can fill it in. */
+export function pictureWord(picture: KidsPicture, language: KidsLanguage): string {
+  return WORDS[picture][language].word;
+}
+
 /** "árvore" → "a": the letter a child taps, without its accent. */
 export function firstLetter(word: string): string {
   return word.normalize("NFD").replace(/[̀-ͯ]/g, "").charAt(0).toLowerCase();
@@ -107,7 +121,7 @@ function firstLetterRounds(...rounds: KidsPicture[][]): KidsRound[] {
   return rounds.map((pictures) => ({ cards: pictures.map(firstLetterCard) }));
 }
 
-const FIRST_LETTER_INSTRUCTION: InEachLanguage<string> = {
+export const FIRST_LETTER_INSTRUCTION: InEachLanguage<string> = {
   en: "Say each word, then tap its first letter.",
   pt: "Diz cada palavra e depois toca na primeira letra.",
 };
@@ -190,15 +204,22 @@ export function problemsWithSet(set: KidsSet): string[] {
       const where = `${set.id} round ${r + 1} ${card.picture}`;
       if (!(KIDS_PICTURES as readonly string[]).includes(card.picture)) problems.push(`${where}: no such picture`);
       for (const language of ["en", "pt"] as const) {
+        const word = card.say[language] ?? "";
         const choices = card.choices[language];
         const answer = card.answer[language];
-        if (!card.say[language]?.trim()) problems.push(`${where}: nothing to say in ${language}`);
-        if (!choices.includes(answer)) problems.push(`${where}: the answer "${answer}" is not one of the ${language} choices`);
-        if (new Set(choices).size !== choices.length) problems.push(`${where}: the same ${language} choice twice`);
-        if (choices.length < 2 || choices.length > 4) problems.push(`${where}: ${choices.length} ${language} choices`);
-        if (choices.some((c) => !/^[a-z]$/.test(c))) problems.push(`${where}: a ${language} choice that is not one lower-case letter`);
-        if (set.kind === "firstLetter" && answer !== firstLetter(card.say[language])) {
-          problems.push(`${where}: "${answer}" is not the first letter of "${card.say[language]}"`);
+        // The same card rules as a teacher's activity (letterCardProblems below),
+        // written out in English for the person adding a built-in set.
+        for (const code of letterCardProblems(word, choices, answer)) {
+          const english: Record<LetterCardProblem, string> = {
+            noWord: `nothing to say in ${language}`,
+            wordTooLong: `the ${language} word is too long`,
+            answerNotAChoice: `the answer "${answer}" is not one of the ${language} choices`,
+            sameChoiceTwice: `the same ${language} choice twice`,
+            wrongNumberOfChoices: `${choices.length} ${language} choices`,
+            choiceNotALetter: `a ${language} choice that is not one lower-case letter`,
+            answerNotFirstLetter: `"${answer}" is not the first letter of "${word}"`,
+          };
+          problems.push(`${where}: ${english[code]}`);
         }
       }
       if (card.say.pt.trim().toLowerCase() === card.say.en.trim().toLowerCase()) {
@@ -207,4 +228,179 @@ export function problemsWithSet(set: KidsSet): string[] {
     });
   });
   return problems;
+}
+
+// --- The card rules, shared ---
+
+export type LetterCardProblem =
+  | "noWord" | "wordTooLong" | "answerNotAChoice" | "sameChoiceTwice"
+  | "wrongNumberOfChoices" | "choiceNotALetter" | "answerNotFirstLetter";
+
+/** A word longer than this would not fit under the picture. */
+export const MAX_WORD_LENGTH = 30;
+
+/**
+ * Everything wrong with one "tap the first letter" card, as names rather than
+ * words, so both the built-in check above and the teacher's form can say it in
+ * their own way. Empty means the card is fine.
+ */
+export function letterCardProblems(word: string, choices: string[], answer: string): LetterCardProblem[] {
+  const problems: LetterCardProblem[] = [];
+  if (!word.trim()) problems.push("noWord");
+  if (word.trim().length > MAX_WORD_LENGTH) problems.push("wordTooLong");
+  if (choices.length < 2 || choices.length > 4) problems.push("wrongNumberOfChoices");
+  if (choices.some((c) => !/^[a-z]$/.test(c))) problems.push("choiceNotALetter");
+  if (new Set(choices).size !== choices.length) problems.push("sameChoiceTwice");
+  if (!choices.includes(answer)) problems.push("answerNotAChoice");
+  // Only worth saying once there is a word to take the letter from.
+  else if (word.trim() && answer !== firstLetter(word.trim())) problems.push("answerNotFirstLetter");
+  return problems;
+}
+
+// --- Activities a teacher makes, in the Kids studio ---
+//
+// A teacher fills in a form at /teacher/kids-activities and what comes out is
+// the same "tap the first letter" activity as the built-in sets, played by the
+// same screen. Two differences:
+//
+//   * It is written in ONE language, the one the teacher chose. What a teacher
+//     types is never translated, so it is shown and spoken as written.
+//   * It belongs to one class, and only that class's children are sent it.
+//
+// It is stored in the kids_activities table. Its stars go in kids_stars like
+// any other set's, under the id "teacher-<number>".
+
+/** At most this many rounds of four pictures. */
+export const MAX_STUDIO_ROUNDS = 4;
+export const MAX_TITLE_LENGTH = 60;
+export const MAX_INSTRUCTION_LENGTH = 200;
+
+/** One picture card, as the teacher filled it in. */
+export interface StudioCard {
+  picture: KidsPicture;
+  word: string;
+  choices: string[];
+  answer: string;
+}
+
+/** Everything the teacher's form sends: what is stored, less who and when. */
+export interface StudioActivityDetails {
+  form: string;
+  subject: string;
+  language: KidsLanguage;
+  title: string;
+  instruction: string;
+  rounds: { cards: StudioCard[] }[];
+}
+
+export type StudioProblemCode =
+  | "chooseClass" | "chooseSubject" | "chooseLanguage"
+  | "noTitle" | "titleTooLong" | "noInstruction" | "instructionTooLong"
+  | "noRounds" | "tooManyRounds" | "notFourCards" | "noPicture"
+  | LetterCardProblem;
+
+/** A problem, and where it is: round and card count from 1, as a teacher would. */
+export interface StudioProblem {
+  code: StudioProblemCode;
+  round?: number;
+  card?: number;
+}
+
+/**
+ * The card the form starts with when a teacher picks a picture: the picture's
+ * own word in the activity's language, the letters the built-in sets offer
+ * with it, and the right one. The teacher can change any of it.
+ */
+export function suggestedCard(picture: KidsPicture, language: KidsLanguage): StudioCard {
+  const { word, choices } = WORDS[picture][language];
+  return { picture, word, choices: [...choices], answer: firstLetter(word) };
+}
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+/**
+ * Read what the form sent, tidy it (spaces trimmed, letters in lower case),
+ * and check it. Builds a fresh object, so nothing the form did not ask for is
+ * ever stored. Used by the form before sending and by the server on arrival.
+ */
+export function checkStudioActivity(input: unknown):
+  { ok: true; details: StudioActivityDetails } | { ok: false; problems: StudioProblem[] } {
+  const raw = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  const problems: StudioProblem[] = [];
+
+  const form = text(raw.form);
+  if (!KIDS_FORMS.includes(form)) problems.push({ code: "chooseClass" });
+  const subject = text(raw.subject);
+  if (!subjectEnum.safeParse(subject).success) problems.push({ code: "chooseSubject" });
+  const language = raw.language === "en" || raw.language === "pt" ? raw.language : null;
+  if (!language) problems.push({ code: "chooseLanguage" });
+
+  const title = text(raw.title);
+  if (!title) problems.push({ code: "noTitle" });
+  if (title.length > MAX_TITLE_LENGTH) problems.push({ code: "titleTooLong" });
+  const instruction = text(raw.instruction);
+  if (!instruction) problems.push({ code: "noInstruction" });
+  if (instruction.length > MAX_INSTRUCTION_LENGTH) problems.push({ code: "instructionTooLong" });
+
+  const rawRounds = Array.isArray(raw.rounds) ? raw.rounds : [];
+  if (rawRounds.length === 0) problems.push({ code: "noRounds" });
+  if (rawRounds.length > MAX_STUDIO_ROUNDS) problems.push({ code: "tooManyRounds" });
+
+  const rounds = rawRounds.slice(0, MAX_STUDIO_ROUNDS).map((rawRound, r) => {
+    const rawCards = rawRound && Array.isArray((rawRound as { cards?: unknown }).cards)
+      ? (rawRound as { cards: unknown[] }).cards : [];
+    if (rawCards.length !== CARDS_PER_ROUND) problems.push({ code: "notFourCards", round: r + 1 });
+    const cards = rawCards.slice(0, CARDS_PER_ROUND).map((rawCard, c) => {
+      const card = (rawCard && typeof rawCard === "object" ? rawCard : {}) as Record<string, unknown>;
+      const where = { round: r + 1, card: c + 1 };
+      const picture = text(card.picture);
+      if (!(KIDS_PICTURES as readonly string[]).includes(picture)) problems.push({ code: "noPicture", ...where });
+      const word = text(card.word);
+      const choices = (Array.isArray(card.choices) ? card.choices : []).map((x) => text(x).toLowerCase());
+      const answer = text(card.answer).toLowerCase();
+      for (const code of letterCardProblems(word, choices, answer)) problems.push({ code, ...where });
+      return { picture: picture as KidsPicture, word, choices, answer };
+    });
+    return { cards };
+  });
+
+  if (problems.length > 0 || !language) return { ok: false, problems };
+  return { ok: true, details: { form, subject, language, title, instruction, rounds } };
+}
+
+/** "teacher-12": the set id a teacher's activity is played and starred under. */
+export function studioSetId(id: number): string {
+  return `teacher-${id}`;
+}
+
+/** The number in "teacher-12", or null for anything else (a built-in set). */
+export function studioIdFrom(setId: string): number | null {
+  const match = /^teacher-([1-9][0-9]{0,9})$/.exec(setId);
+  return match ? Number(match[1]) : null;
+}
+
+/**
+ * A stored teacher's activity as a set the Kids screens can play. Its one
+ * language fills both language slots, and `language` tells the screen to show
+ * and speak it in that language whatever the phone is set to.
+ */
+export function studioActivityToSet(id: number, details: StudioActivityDetails): KidsSet {
+  const both = <T,>(value: T): InEachLanguage<T> => ({ en: value, pt: value });
+  return {
+    id: studioSetId(id),
+    kind: "firstLetter",
+    language: details.language,
+    title: both(details.title),
+    instruction: both(details.instruction),
+    rounds: details.rounds.map((round) => ({
+      cards: round.cards.map((card) => ({
+        picture: card.picture,
+        say: both(card.word),
+        choices: both(card.choices),
+        answer: both(card.answer),
+      })),
+    })),
+  };
 }

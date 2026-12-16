@@ -19,7 +19,11 @@ type Result = "right" | "wrong" | null;
 export function LookAndSay({ set, onFinished }: { set: KidsSet; onFinished: (stars: number) => void }) {
   const t = useT();
   const { language } = useLanguage();
-  const lang: KidsLanguage = language === "pt" ? "pt" : "en";
+  // The language the screen's own words are spoken in ("Well done!").
+  const uiLang: KidsLanguage = language === "pt" ? "pt" : "en";
+  // The language of the activity's own words. A teacher's activity has the one
+  // it was written in, and is never translated; a built-in set follows the phone.
+  const lang: KidsLanguage = set.language ?? uiLang;
   const canSpeak = useCanSpeak(lang);
 
   const [roundIndex, setRoundIndex] = useState(0);
@@ -63,11 +67,11 @@ export function LookAndSay({ set, onFinished }: { set: KidsSet; onFinished: (sta
     if (allRight) {
       setMood("cheer");
       playSound("right");
-      speak(t.kids.wellDone, lang);
+      speak(t.kids.wellDone, uiLang);
     } else {
       setMood("thinking");
       playSound("tryAgain");
-      speak(t.kids.tryAgain, lang);
+      speak(t.kids.tryAgain, uiLang);
     }
   }
 

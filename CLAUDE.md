@@ -58,9 +58,10 @@ Two kinds of staff account, and every rule here is enforced on the **server**:
   only once the password has been checked, so the form cannot be used to find out
   who has asked to join — and creates no session.
 - **Classes** — `assigned_classes` on the teacher's own row, set on the Staff
-  screen. Two things are locked by it so far: online lessons (administrators
-  included) and a teacher's view of the weekly report (administrators see every
-  pupil). Everything else is not restricted by class yet.
+  screen. Three things are locked by it so far: online lessons (administrators
+  included), a teacher's view of the weekly report (administrators see every
+  pupil) and the Kids studio (administrators work in every Kids class).
+  Everything else is not restricted by class yet.
 - **A card code is a credential.** `GET /api/students` and `/api/students/:id`
   leave `qrCode` out for a teacher who is not an administrator
   (`cardsForAdminsOnly`). Names and classes are still sent, because assignments,
@@ -1643,8 +1644,10 @@ removed (árvore → a).
 **Marking happens on the phone, on purpose.** Unlike homework, the answers are
 in the page: the answer is the first letter of a word under a picture, so hiding
 it protects nothing, and "Check answers" is instant and survives a dropped
-signal. That is a decision for these built-in sets only. A set a teacher writes
-later is real assessment and should be marked on the server.
+signal. Activities a teacher makes in the studio (below) are the same kind, so
+the same reasoning holds and they are marked on the phone too. **Mark on the
+server instead** once a kind's answer cannot be read off the picture (a real
+question with a hidden answer), or once stars buy something.
 
 **Stars.** One per round all right at the first "Check answers", never fewer
 than one for finishing: up to four a set. Every finish counts. The server checks
@@ -1705,6 +1708,73 @@ card linked signs in the typed way.
 
 The normal pupil login has one small "Little learner? Go to On Point Kids" link;
 nothing else about it changed.
+
+### The teacher studio — `/teacher/kids-activities`
+
+A teacher makes a Look and say activity for one of their Kids classes by
+filling in a form, with no coding: class, subject, the activity's language,
+title, instruction, and one to four rounds of four pictures. Picking a picture
+fills in its word, three letters and the right one in that language
+(`suggestedCard()`); the teacher can change any of them. **Preview** plays it
+with `LookAndSay`, the children's own screen, saving nothing. Saved, it is on
+My lessons for that class, before the built-in sets. The dashboard card is
+"Create a Kids activity".
+
+- `shared/kids-activities.ts` — `checkStudioActivity()` (used by the form AND
+  the server, so they cannot disagree), `letterCardProblems()` (the card rules,
+  shared with `problemsWithSet()`), `suggestedCard()`, `studioActivityToSet()`.
+  Problems are codes with a round and picture number, so the screen says them
+  in the reader's language.
+- `client/src/pages/teacher/kids-activities.tsx` — the studio.
+- Table `kids_activities` (both schema files, created at start-up in
+  `SQLITE_DDL` and `PG_GAMIFICATION_DDL`): class, subject, language, title,
+  instruction, the rounds as JSON, author and dates. No other table changed.
+- **Who:** a teacher works only in the Kids classes ticked for them
+  (`assigned_classes`, read fresh each request); an administrator in all four.
+  Creating in, or moving into, another class is **403**
+  (`kidsActivityNotYourClass`); an activity in another class is **404**,
+  like one that does not exist. **Any** teacher of the class may change or
+  remove it, so a colleague can cover; the author is taken from the session.
+  The class check is inside the UPDATE and DELETE too.
+- **Children:** `GET /api/kids/activities` and `/api/kids/activities/:setId`
+  read the class from the pupil's own row; another class's is 404. Asked for
+  again each time My lessons opens, so a change shows without signing in again.
+- **One language, never translated.** An activity is written in the language
+  the teacher chose and shown and spoken in it whatever the phone is set to
+  (`KidsSet.language`). The screen's own words ("Well done!") still follow the
+  phone. Changing the language on the form fills the words in again.
+- **Stars** are stored in `kids_stars` as `teacher-<id>`; `POST /api/kids/stars`
+  accepts one only from the pupil's own class. **Removing an activity keeps the
+  stars**, so a child's total never drops.
+
+**The picture library** is the 16 SVGs in `client/public/kids/pictures/`. To
+grow it: add the SVG there, and its name to `KIDS_PICTURES` and its word and
+letters in both languages to `WORDS` in `shared/kids-activities.ts`. It then
+appears in the studio's picker, and `check:kids` fails if a file is missing or
+unused. **No uploading yet, on purpose:** `uploads/` is wiped on every Render
+deploy, any signed-in person with the address can read a file, and an uploaded
+SVG can carry script. Uploading needs its own brick: photos only, shrunk, kept
+in the database or cloud storage.
+
+### Proving it — `npm run check:kids-studio`
+
+`script/check-kids-studio.ts`. Without a server: every library picture fills in
+a correct card in both languages, a good activity passes with anything extra
+dropped, and seventeen kinds of mistake are each caught with their round and
+picture. With `npm run dev`, made up: teachers Zanele (ECD A), Tafara (Stage 1),
+Musa (Form 1) and administrator Rudo, pupils Amara (ECD A) and Kofi (ECD B), and
+Amara's parent. Signed out, a pupil and a parent get nothing; Zanele creates for
+ECD A and **is refused ECD B**, with nothing written; Musa can create nothing;
+Zanele cannot move hers to ECD B; Tafara gets 404 changing or removing it and it
+reads back unchanged; the database's own update and delete refuse another
+class's list; Rudo works in all four classes. Amara is sent it in its own
+language and Kofi is not, not even by its id or with `?form=`; stars on it
+count for Amara and not Kofi; removing it hides it and keeps her stars. In a
+real browser: Zanele builds one on the screen (a missing picture and a wrong
+right letter are caught, Portuguese turns the duck into "pato"), previews and
+plays it with nothing saved, and saves it; Amara plays it; Zanele changes the
+title and Amara's list follows; Zanele removes it and it is gone for Amara.
+123 checks.
 
 ### Proving it — `npm run check:kids`
 
@@ -1971,10 +2041,10 @@ with `script/chrome.ts`: switch to Portuguese on the login page, reload to prove
 it stuck, walk a child's dashboard and a real paper, switch back to English,
 then a teacher's dashboard and a parent's portal — checking at each step that
 the interface changed and the teacher's own words did not. It then walks
-fourteen more screens, checking each says the Portuguese and not the English,
+fifteen more screens (the Kids studio among them), checking each says the Portuguese and not the English,
 and follows one server refusal, one form complaint and one marked answer the
 whole way. It also walks the three On Point Kids screens as an ECD A child, and
-the Kids sign-in as nobody. 92 checks.
+the Kids sign-in as nobody. 94 checks.
 
 The walk is grouped by **who is signed in**, and signs in again before each
 group. The three portals share one browser, and `setSessionRole()` gives a

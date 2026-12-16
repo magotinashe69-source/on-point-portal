@@ -14,7 +14,7 @@ export function normaliseName(name: string): string {
 // the right database (SQLite or PostgreSQL) at runtime.
 import {
   db,
-  teachers, students, parents, assignments, submissions, marks, resources, announcements, lessons, exportLogs, studentRewards, studentXp, studentStreaks, dreamWorld, penaltyBest, gamePlays, blasterBest, questionBank, certificates, reportSettings, reportComments, onlineLessons, kidsStars,
+  teachers, students, parents, assignments, submissions, marks, resources, announcements, lessons, exportLogs, studentRewards, studentXp, studentStreaks, dreamWorld, penaltyBest, gamePlays, blasterBest, questionBank, certificates, reportSettings, reportComments, onlineLessons, kidsStars, kidsActivities,
 } from "./db";
 // The TypeScript types are the same for both databases, so they come from the shared schema.
 import {
@@ -36,13 +36,14 @@ import {
   type PenaltyBest, type InsertPenaltyBest,
   type GamePlays, type InsertGamePlays,
   type BlasterBest, type InsertBlasterBest,
-  type KidsStarsRow, type InsertKidsStars,
+  type KidsStarsRow, type InsertKidsStars, type KidsActivityRow,
   type QuestionBankRow,
   type CertificateRow, type InsertCertificateRow,
   type ReportSettingsRow, type ReportCommentRow, type InsertReportCommentRow,
 } from "@shared/schema";
 // The Question Bank's shapes and rules are pure, so they live in shared/.
 import type { OnlineLessonDetails } from "@shared/online-lessons";
+import type { StudioActivityDetails } from "@shared/kids-activities";
 import {
   validateBankQuestion, DEFAULT_BANK_LIMIT,
   type BankFilters, type BankQuestion, type NewBankQuestion,
@@ -226,6 +227,16 @@ export interface IStorage {
    * the row already there comes back with `isNew: false`.
    */
   recordKidsFinish(row: InsertKidsStars): Promise<{ row: KidsStarsRow; isNew: boolean }>;
+
+  // On Point Kids: activities a teacher made in the Kids studio.
+  getKidsActivity(id: number): Promise<KidsActivityRow | undefined>;
+  /** Every activity for these classes, newest first. No classes, no activities. */
+  getKidsActivitiesForClasses(classes: string[]): Promise<KidsActivityRow[]>;
+  createKidsActivity(details: StudioActivityDetails, createdById: number): Promise<KidsActivityRow>;
+  /** Changes it only while it is STILL in one of `classes`. Undefined when nothing changed. */
+  updateKidsActivity(id: number, details: StudioActivityDetails, classes: string[]): Promise<KidsActivityRow | undefined>;
+  /** Removes it only while it is STILL in one of `classes`. False when nothing was removed. */
+  deleteKidsActivity(id: number, classes: string[]): Promise<boolean>;
 
   // Seed data
   seedInitialData(): Promise<void>;
@@ -1360,6 +1371,61 @@ export class DatabaseStorage implements IStorage {
       if (winner) return { row: winner, isNew: false };
       throw error;
     }
+  }
+
+  // ─── On Point Kids: the teacher's studio ───
+  //
+  // The class check is INSIDE the update and the delete, not only in the route
+  // before them. So an activity moved to another class a moment ago cannot be
+  // changed or removed by a request that was already on its way.
+
+  async getKidsActivity(id: number): Promise<KidsActivityRow | undefined> {
+    const [row] = await db.select().from(kidsActivities).where(eq(kidsActivities.id, id));
+    return row || undefined;
+  }
+
+  async getKidsActivitiesForClasses(classes: string[]): Promise<KidsActivityRow[]> {
+    if (classes.length === 0) return [];
+    const rows = await db.select().from(kidsActivities).where(inArray(kidsActivities.form, classes));
+    // Newest first, so what a teacher has just made is at the top.
+    return rows.sort((a, b) => b.id - a.id);
+  }
+
+  async createKidsActivity(details: StudioActivityDetails, createdById: number): Promise<KidsActivityRow> {
+    const now = new Date();
+    const [created] = await db
+      .insert(kidsActivities)
+      .values({ ...details, createdById, createdAt: now, updatedAt: now })
+      .returning();
+    return created;
+  }
+
+  async updateKidsActivity(id: number, details: StudioActivityDetails, classes: string[]): Promise<KidsActivityRow | undefined> {
+    if (classes.length === 0) return undefined;
+    const [updated] = await db
+      .update(kidsActivities)
+      .set({
+        form: details.form,
+        subject: details.subject,
+        language: details.language,
+        title: details.title,
+        instruction: details.instruction,
+        rounds: details.rounds,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(kidsActivities.id, id), inArray(kidsActivities.form, classes)))
+      .returning();
+    return updated || undefined;
+  }
+
+  async deleteKidsActivity(id: number, classes: string[]): Promise<boolean> {
+    if (classes.length === 0) return false;
+    // The children's stars for it stay in kids_stars, so nobody's total drops.
+    const removed = await db
+      .delete(kidsActivities)
+      .where(and(eq(kidsActivities.id, id), inArray(kidsActivities.form, classes)))
+      .returning();
+    return removed.length > 0;
   }
 
   async getExportLogs(teacherEmail: string, limit = 20): Promise<ExportLog[]> {

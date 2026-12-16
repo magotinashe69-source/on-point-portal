@@ -1,8 +1,12 @@
-/** My lessons: one big picture tile per activity set, with its best stars. */
+/**
+ * My lessons: one big picture tile per activity set, with its best stars.
+ * The activities this child's teachers made come first, then the built-in sets.
+ */
 
 import { Link } from "wouter";
+import { useQuery } from "@tanstack/react-query";
 import { Star } from "lucide-react";
-import { KIDS_SETS, maxStars, picturePath } from "@shared/kids-activities";
+import { KIDS_SETS, maxStars, picturePath, type KidsSet } from "@shared/kids-activities";
 import { useLanguage, useT } from "@/lib/i18n";
 import { KidsShell, useKidsStars } from "@/components/kids/KidsShell";
 
@@ -11,11 +15,19 @@ export default function KidsLessons() {
   const { language } = useLanguage();
   const lang = language === "pt" ? "pt" : "en";
   const { data: stars } = useKidsStars(true);
+  // Asked for again each time the page opens, so an activity a teacher has
+  // just made, changed or removed shows without signing out and in.
+  const { data: fromTeachers } = useQuery<{ activities: KidsSet[] }>({
+    queryKey: ["/api/kids/activities"],
+    staleTime: 0,
+    refetchOnMount: "always",
+  });
+  const sets = [...(fromTeachers?.activities ?? []), ...KIDS_SETS];
 
   return (
     <KidsShell>
       <div className="grid grid-cols-2 gap-4 pt-4">
-        {KIDS_SETS.map((set) => {
+        {sets.map((set) => {
           const best = stars?.bySet[set.id] ?? 0;
           const most = maxStars(set);
           return (

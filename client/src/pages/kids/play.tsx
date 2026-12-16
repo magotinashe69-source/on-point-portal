@@ -7,8 +7,9 @@
 
 import { useState } from "react";
 import { Link, Redirect, useParams } from "wouter";
+import { useQuery } from "@tanstack/react-query";
 import { Star } from "lucide-react";
-import { findKidsSet } from "@shared/kids-activities";
+import { findKidsSet, studioIdFrom, type KidsSet } from "@shared/kids-activities";
 import { newClientId } from "@shared/offline";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useLanguage, useT } from "@/lib/i18n";
@@ -23,11 +24,29 @@ export default function KidsPlay() {
   const t = useT();
   const { language } = useLanguage();
   const { id } = useParams<{ id: string }>();
-  const set = findKidsSet(id ?? "");
+  const builtIn = findKidsSet(id ?? "");
+  // "teacher-12": an activity a teacher made, fetched from the school. The
+  // server only sends one from this child's own class.
+  const fromTeacher = !builtIn && studioIdFrom(id ?? "") !== null;
+  const { data, isLoading } = useQuery<{ activity: KidsSet }>({
+    queryKey: ["/api/kids/activities", id ?? ""],
+    enabled: fromTeacher,
+    staleTime: 0,
+    refetchOnMount: "always",
+  });
+  const set = builtIn ?? data?.activity;
   // A new key starts the set again from round 1.
   const [game, setGame] = useState(0);
   const [finish, setFinish] = useState<Finish | null>(null);
 
+  if (fromTeacher && isLoading) {
+    return (
+      <KidsShell>
+        <div className="flex justify-center pt-10" data-testid="kids-loading"><Leo mood="thinking" size={140} /></div>
+      </KidsShell>
+    );
+  }
+  // Not a set, removed, or another class's: back to the list.
   if (!set) return <Redirect to="/kids/lessons" />;
 
   async function save(stars: number, finishId: string) {

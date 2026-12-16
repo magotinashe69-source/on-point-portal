@@ -22,6 +22,7 @@ import MarkSubmission from "@/pages/teacher/mark-submission";
 import TeacherResources from "@/pages/teacher/resources";
 import TeacherLessons from "@/pages/teacher/lessons";
 import TeacherOnlineLessons from "@/pages/teacher/online-lessons";
+import TeacherKidsActivities from "@/pages/teacher/kids-activities";
 import TeacherWeeklyReports from "@/pages/teacher/weekly-reports";
 import StudentManagement from "@/pages/teacher/students";
 import TeacherReports from "@/pages/teacher/reports";
@@ -80,6 +81,7 @@ function Router() {
       <Route path="/teacher/resources" component={TeacherResources} />
       <Route path="/teacher/lessons" component={TeacherLessons} />
       <Route path="/teacher/online-lessons" component={TeacherOnlineLessons} />
+      <Route path="/teacher/kids-activities" component={TeacherKidsActivities} />
       <Route path="/teacher/weekly-reports" component={TeacherWeeklyReports} />
       <Route path="/teacher/students" component={StudentManagement} />
       <Route path="/teacher/reports" component={TeacherReports} />

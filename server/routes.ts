@@ -19,8 +19,11 @@ import {
 } from "@shared/schema";
 import type { Assignment, Submission, Student, Teacher, StaffMember } from "@shared/schema";
 import { say, validationText } from "@shared/server-messages";
-import { isPrimaryForm, isKidsForm } from "@shared/schema";
-import { findKidsSet, isPossibleStars } from "@shared/kids-activities";
+import { isPrimaryForm, isKidsForm, KIDS_FORMS, type KidsActivityRow } from "@shared/schema";
+import {
+  findKidsSet, isPossibleStars, checkStudioActivity, studioActivityToSet, studioIdFrom,
+  type KidsSet, type StudioActivityDetails,
+} from "@shared/kids-activities";
 import { isFullyAutoMarked, markSubmission, markAnswer, buildFeedback, feedbackFor, isAutoMarkable } from "@shared/auto-marking";
 import { awardRandomCollectible } from "./rewards";
 import { buildWeeklyReport } from "./weekly-report";
@@ -4219,7 +4222,8 @@ export async function registerRoutes(
         return res.status(400).json({ success: false, message: validation.error });
       }
       const { setId, stars, clientFinishId } = validation.data;
-      const set = findKidsSet(setId);
+      // A built-in set, or a teacher's activity for this child's own class.
+      const set = findKidsSet(setId) ?? (await studioSetForPupil(setId, student));
       if (!set) return res.status(400).json({ success: false, ...say("kidsUnknownSet") });
       if (!isPossibleStars(set, stars)) return res.status(400).json({ success: false, ...say("kidsImpossibleStars") });
 
@@ -4232,6 +4236,174 @@ export async function registerRoutes(
       res.json({ success: true, counted: isNew, ...(await kidsStarsSummary(student.id)) });
     } catch (error) {
       console.error("Kids finish error:", error);
+      res.status(500).json({ success: false, ...say("serverError") });
+    }
+  });
+
+  // ─── On Point Kids: the teacher's studio ──────────────────────────────────
+  //
+  // A teacher makes a "tap the first letter" activity for one Kids class by
+  // filling in a form (/teacher/kids-activities). The rules:
+  //   * A teacher works only in their own Kids classes (assigned_classes, read
+  //     fresh from their row on every request). An administrator works in all
+  //     four Kids classes.
+  //   * Creating in, or moving an activity into, another class is 403. An
+  //     activity in another class is 404, exactly like one that does not exist.
+  //   * ANY teacher of the class can change or remove it, not only its author,
+  //     so a colleague can cover. The author is recorded from the session.
+  //   * The class check is inside the database update and delete too.
+  //   * Children are sent only their own class's activities; the class is read
+  //     from the pupil's own row.
+  // Marking happens on the phone, as for the built-in sets: see CLAUDE.md.
+
+  /** The signed-in teacher and the Kids classes they may work in. */
+  async function kidsStudioTeacher(req: Request, res: Response): Promise<{ teacher: Teacher; classes: string[] } | null> {
+    const teacher = await signedInTeacher(req);
+    if (!teacher) {
+      // Only if the account was rejected between the two reads.
+      res.status(401).json({ success: false, ...say("notLoggedInTeacher"), redirect: "/teacher/login" });
+      return null;
+    }
+    const classes = staffRoleOf(teacher) === "teacher_admin"
+      ? [...KIDS_FORMS]
+      : teacherClasses(teacher).filter((c) => isKidsForm(c));
+    return { teacher, classes };
+  }
+
+  /** An activity in one of these classes, or null after answering 404. */
+  async function ownKidsActivity(req: Request, res: Response, classes: string[]): Promise<KidsActivityRow | null> {
+    const id = Number(req.params.id);
+    const row = Number.isInteger(id) && id > 0 ? await storage.getKidsActivity(id) : undefined;
+    if (!row || !classes.includes(row.form)) {
+      res.status(404).json({ success: false, ...say("kidsActivityNotFound") });
+      return null;
+    }
+    return row;
+  }
+
+  /** A stored row as the details the shared code works with. */
+  function studioDetails(row: KidsActivityRow): StudioActivityDetails {
+    return {
+      form: row.form,
+      subject: row.subject,
+      language: row.language === "pt" ? "pt" : "en",
+      title: row.title,
+      instruction: row.instruction,
+      rounds: row.rounds as StudioActivityDetails["rounds"],
+    };
+  }
+
+  /** "teacher-12" as a playable set, if it is in this pupil's own class. */
+  async function studioSetForPupil(setId: string, student: Student): Promise<KidsSet | undefined> {
+    const id = studioIdFrom(setId);
+    const row = id === null ? undefined : await storage.getKidsActivity(id);
+    if (!row || row.form !== student.form) return undefined;
+    return studioActivityToSet(row.id, studioDetails(row));
+  }
+
+  // The teacher's Kids classes, and every activity in them.
+  app.get("/api/kids-studio/activities", async (req, res) => {
+    try {
+      if (!(await requireTeacher(req, res))) return;
+      const me = await kidsStudioTeacher(req, res);
+      if (!me) return;
+      const activities = await storage.getKidsActivitiesForClasses(me.classes);
+      res.json({ success: true, classes: me.classes, activities });
+    } catch (error) {
+      console.error("List Kids activities error:", error);
+      res.status(500).json({ success: false, ...say("serverError") });
+    }
+  });
+
+  // Make a new activity.
+  app.post("/api/kids-studio/activities", async (req, res) => {
+    try {
+      if (!(await requireTeacher(req, res))) return;
+      const me = await kidsStudioTeacher(req, res);
+      if (!me) return;
+      const checked = checkStudioActivity(req.body);
+      if (!checked.ok) {
+        return res.status(400).json({ success: false, ...say("kidsActivityInvalid"), problems: checked.problems });
+      }
+      if (!me.classes.includes(checked.details.form)) {
+        return res.status(403).json({ success: false, ...say("kidsActivityNotYourClass") });
+      }
+      const activity = await storage.createKidsActivity(checked.details, me.teacher.id);
+      res.json({ success: true, activity });
+    } catch (error) {
+      console.error("Create Kids activity error:", error);
+      res.status(500).json({ success: false, ...say("serverError") });
+    }
+  });
+
+  // Change an activity. Both the class it is in now AND the class it is being
+  // moved to must be the teacher's own.
+  app.put("/api/kids-studio/activities/:id", async (req, res) => {
+    try {
+      if (!(await requireTeacher(req, res))) return;
+      const me = await kidsStudioTeacher(req, res);
+      if (!me) return;
+      const existing = await ownKidsActivity(req, res, me.classes);
+      if (!existing) return;
+      const checked = checkStudioActivity(req.body);
+      if (!checked.ok) {
+        return res.status(400).json({ success: false, ...say("kidsActivityInvalid"), problems: checked.problems });
+      }
+      if (!me.classes.includes(checked.details.form)) {
+        return res.status(403).json({ success: false, ...say("kidsActivityNotYourClass") });
+      }
+      const activity = await storage.updateKidsActivity(existing.id, checked.details, me.classes);
+      // Nothing changed: removed, or moved to another class, since the look.
+      if (!activity) return res.status(404).json({ success: false, ...say("kidsActivityNotFound") });
+      res.json({ success: true, activity });
+    } catch (error) {
+      console.error("Edit Kids activity error:", error);
+      res.status(500).json({ success: false, ...say("serverError") });
+    }
+  });
+
+  // Remove an activity. The children's stars for it are kept.
+  app.delete("/api/kids-studio/activities/:id", async (req, res) => {
+    try {
+      if (!(await requireTeacher(req, res))) return;
+      const me = await kidsStudioTeacher(req, res);
+      if (!me) return;
+      const existing = await ownKidsActivity(req, res, me.classes);
+      if (!existing) return;
+      const removed = await storage.deleteKidsActivity(existing.id, me.classes);
+      if (!removed) return res.status(404).json({ success: false, ...say("kidsActivityNotFound") });
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Remove Kids activity error:", error);
+      res.status(500).json({ success: false, ...say("serverError") });
+    }
+  });
+
+  // A Kids pupil's own class's activities, ready to play.
+  app.get("/api/kids/activities", async (req, res) => {
+    try {
+      if (!(await requireTeacherOrStudent(req, res))) return;
+      const student = await kidsPupil(req, res);
+      if (!student) return;
+      const rows = await storage.getKidsActivitiesForClasses([student.form]);
+      res.json({ success: true, activities: rows.map((row) => studioActivityToSet(row.id, studioDetails(row))) });
+    } catch (error) {
+      console.error("Kids activities error:", error);
+      res.status(500).json({ success: false, ...say("serverError") });
+    }
+  });
+
+  // One of them, by its set id ("teacher-12"). Another class's is 404.
+  app.get("/api/kids/activities/:setId", async (req, res) => {
+    try {
+      if (!(await requireTeacherOrStudent(req, res))) return;
+      const student = await kidsPupil(req, res);
+      if (!student) return;
+      const set = await studioSetForPupil(String(req.params.setId), student);
+      if (!set) return res.status(404).json({ success: false, ...say("kidsActivityNotFound") });
+      res.json({ success: true, activity: set });
+    } catch (error) {
+      console.error("Kids activity error:", error);
       res.status(500).json({ success: false, ...say("serverError") });
     }
   });

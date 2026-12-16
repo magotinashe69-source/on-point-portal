@@ -150,6 +150,21 @@ CREATE TABLE IF NOT EXISTS kids_stars (
   earned_at TIMESTAMP NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS kids_stars_by_pupil ON kids_stars (student_id);
+-- On Point Kids: activities a teacher made in the Kids studio. Must match
+-- shared/schema.ts.
+CREATE TABLE IF NOT EXISTS kids_activities (
+  id SERIAL PRIMARY KEY,
+  form TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  language TEXT NOT NULL,
+  title TEXT NOT NULL,
+  instruction TEXT NOT NULL,
+  rounds JSONB NOT NULL,
+  created_by_id INTEGER NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT now(),
+  updated_at TIMESTAMP NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS kids_activities_by_class ON kids_activities (form);
 CREATE TABLE IF NOT EXISTS dream_world (
   id SERIAL PRIMARY KEY,
   student_id INTEGER NOT NULL,
@@ -474,4 +489,5 @@ export const {
   reportComments,
   onlineLessons,
   kidsStars,
+  kidsActivities,
 } = (usePostgres ? pgSchema : sqliteSchema) as typeof pgSchema;
