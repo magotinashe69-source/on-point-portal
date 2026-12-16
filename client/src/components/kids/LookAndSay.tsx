@@ -9,14 +9,15 @@
 
 import { useEffect, useState } from "react";
 import { Check, Volume2 } from "lucide-react";
-import { picturePath, starsFor, type KidsLanguage, type KidsSet } from "@shared/kids-activities";
+import { picturePath, starsFor, type KidsLanguage, type LetterSet } from "@shared/kids-activities";
 import { useLanguage, useT } from "@/lib/i18n";
 import { playSound, speak, useCanSpeak } from "@/lib/kids-sound";
-import { Leo, type LeoMood } from "./Leo";
+import type { LeoMood } from "./Leo";
+import { KidsListenRow, KidsProgress } from "./ActivityParts";
 
 type Result = "right" | "wrong" | null;
 
-export function LookAndSay({ set, onFinished }: { set: KidsSet; onFinished: (stars: number) => void }) {
+export function LookAndSay({ set, onFinished }: { set: LetterSet; onFinished: (stars: number) => void }) {
   const t = useT();
   const { language } = useLanguage();
   // The language the screen's own words are spoken in ("Well done!").
@@ -84,30 +85,11 @@ export function LookAndSay({ set, onFinished }: { set: KidsSet; onFinished: (sta
     }
   }
 
-  const progress = ((roundIndex + (roundDone ? 1 : 0)) / set.rounds.length) * 100;
-
   return (
     <div className="space-y-4">
       {/* Where they are: "1 of 4", and a bar. */}
-      <div className="flex items-center gap-3" data-testid="kids-progress" data-round={roundIndex + 1} data-rounds={set.rounds.length}>
-        <span className="text-xl font-extrabold whitespace-nowrap">{t.kids.round(roundIndex + 1, set.rounds.length)}</span>
-        <div className="h-4 flex-1 rounded-full bg-white/80 overflow-hidden">
-          <div className="h-full rounded-full bg-emerald-400 transition-all" style={{ width: `${progress}%` }} />
-        </div>
-      </div>
-
-      <div className="flex items-center gap-3">
-        <Leo mood={mood} size={88} />
-        <button
-          type="button"
-          onClick={() => speak(set.instruction[lang], lang)}
-          className="flex flex-1 items-center justify-center gap-3 rounded-full bg-sky-500 text-white h-16 text-2xl font-extrabold shadow-md active:scale-95"
-          data-testid="kids-listen"
-        >
-          <Volume2 className="h-8 w-8" aria-hidden="true" />
-          {t.kids.listen}
-        </button>
-      </div>
+      <KidsProgress round={roundIndex} rounds={set.rounds.length} roundDone={roundDone} />
+      <KidsListenRow mood={mood} onListen={() => speak(set.instruction[lang], lang)} />
 
       {!canSpeak && (
         <div className="rounded-3xl bg-white/90 p-4 space-y-1" data-testid="kids-no-sound">

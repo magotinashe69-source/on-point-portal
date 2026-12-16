@@ -429,6 +429,7 @@ async function main() {
     { what: "report cards", path: "/teacher/report-cards", says: pt.reportCard.title, notSays: en.reportCard.title },
     // The teacher here is an administrator, so the studio offers every Kids class and shows its form.
     { what: "the Kids studio", path: "/teacher/kids-activities", says: pt.kidsStudio.newTitle, notSays: en.kidsStudio.newTitle },
+    { what: "the Kids studio's kinds", path: "/teacher/kids-activities", says: pt.kidsStudio.kinds.count, notSays: en.kidsStudio.kinds.count },
   ]);
 
   // --- As the parent ---
@@ -454,6 +455,8 @@ async function main() {
     { what: "the Kids home screen", path: "/kids", says: pt.kids.letsPlay, notSays: en.kids.letsPlay },
     { what: "Kids lessons", path: "/kids/lessons", says: pt.kids.myLessons, notSays: en.kids.myLessons },
     { what: "a Kids activity", path: "/kids/play/look-and-say-1", says: pt.kids.checkAnswers, notSays: en.kids.checkAnswers },
+    // The counting game's question is the built-in set's own Portuguese, chosen by the toggle.
+    { what: "the counting game", path: "/kids/play/count-with-leo-1", says: "Quantas maçãs?", notSays: "How many apples?" },
   ]);
 
   // The checks below start from this tab's sign-in page, which sends on anyone

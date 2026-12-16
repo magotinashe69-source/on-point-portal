@@ -1,20 +1,23 @@
 /**
  * On Point Kids: the activities, as data.
  *
- * An activity set is a list of rounds. Each round shows four picture cards, and
- * each card has a word to say aloud, a few big choices, and one right answer.
- * To make a new set, add one here. No screen code changes.
+ * An activity set is a list of rounds. To make a new set, add one here. No
+ * screen code changes.
  *
- * `kind` says what the choices mean. Only "firstLetter" exists so far: tap the
- * first letter of the word. Later kinds (counting, matching, tap the right
- * picture) can reuse the same card layout with different choices.
+ * `kind` says what a round is, and which screen plays it:
+ *   * "firstLetter" (Look and say): four picture cards, each with a word to
+ *     say aloud and big letters; tap each word's first letter.
+ *   * "count" (Count the objects): one picture shown several times, "How many
+ *     apples?", and big number buttons; tap the number.
+ * Stars work the same for both: one per round right first time.
  *
  * Everything that is said or chosen is given per language, because the answer
  * changes with the language: a bus is an "autocarro" in Portuguese, so its first
  * letter is "a", not "b". Letters are lower case, as children first meet them.
  *
  * The answers are in the page on purpose, unlike homework. The answer here is
- * the first letter of a word under a picture, so hiding it protects nothing,
+ * the first letter of a word under a picture, or the number of pictures on the
+ * screen, so hiding it protects nothing,
  * and marking on the phone means "Check answers" is instant and keeps working
  * if the signal drops mid-round. Stars buy nothing yet, so they are not
  * protected either. If they ever buy something, the server must count the
@@ -53,14 +56,29 @@ export interface KidsRound {
   cards: KidsCard[];
 }
 
-export interface KidsSet {
+/**
+ * One round of Count the objects: the same picture shown `count` times, a
+ * question ("How many apples?"), and big number buttons. The right number is
+ * always `count`, so it can never disagree with what is on the screen.
+ */
+export interface CountRound {
+  picture: KidsPicture;
+  count: number;
+  /** The number buttons. `count` is always one of them. */
+  choices: number[];
+  /** Said by the Listen button and written on the screen. */
+  question: InEachLanguage<string>;
+}
+
+/** The kinds of activity. Each has its own screen; the stars work the same. */
+export type KidsKind = "firstLetter" | "count";
+
+interface KidsSetBase {
   /** Stored with the stars, so never change one once it is in use. */
   id: string;
-  kind: "firstLetter";
   title: InEachLanguage<string>;
-  /** What the big Listen button says. */
+  /** What the activity asks, in one sentence. */
   instruction: InEachLanguage<string>;
-  rounds: KidsRound[];
   /**
    * Only on an activity a teacher made in the studio: the one language it was
    * written in. It is shown and spoken in that language whatever the phone is
@@ -69,6 +87,20 @@ export interface KidsSet {
    */
   language?: KidsLanguage;
 }
+
+/** Look and say: rounds of four pictures, tap each one's first letter. */
+export interface LetterSet extends KidsSetBase {
+  kind: "firstLetter";
+  rounds: KidsRound[];
+}
+
+/** Count the objects: one question a round, tap the number. */
+export interface CountSet extends KidsSetBase {
+  kind: "count";
+  rounds: CountRound[];
+}
+
+export type KidsSet = LetterSet | CountSet;
 
 // --- The words ---
 //
@@ -126,6 +158,66 @@ export const FIRST_LETTER_INSTRUCTION: InEachLanguage<string> = {
   pt: "Diz cada palavra e depois toca na primeira letra.",
 };
 
+// --- Counting ---
+//
+// Each picture's counting question, written out whole in both languages:
+// Portuguese says "Quantos" or "Quantas" depending on the word, so the
+// question cannot be glued together from a word and a template.
+
+const COUNT_QUESTIONS: Record<KidsPicture, InEachLanguage<string>> = {
+  bus:   { en: "How many buses?",  pt: "Quantos autocarros?" },
+  sun:   { en: "How many suns?",   pt: "Quantos sóis?" },
+  apple: { en: "How many apples?", pt: "Quantas maçãs?" },
+  fish:  { en: "How many fish?",   pt: "Quantos peixes?" },
+  cat:   { en: "How many cats?",   pt: "Quantos gatos?" },
+  dog:   { en: "How many dogs?",   pt: "Quantos cães?" },
+  ball:  { en: "How many balls?",  pt: "Quantas bolas?" },
+  egg:   { en: "How many eggs?",   pt: "Quantos ovos?" },
+  hat:   { en: "How many hats?",   pt: "Quantos chapéus?" },
+  moon:  { en: "How many moons?",  pt: "Quantas luas?" },
+  tree:  { en: "How many trees?",  pt: "Quantas árvores?" },
+  car:   { en: "How many cars?",   pt: "Quantos carros?" },
+  duck:  { en: "How many ducks?",  pt: "Quantos patos?" },
+  star:  { en: "How many stars?",  pt: "Quantas estrelas?" },
+  leaf:  { en: "How many leaves?", pt: "Quantas folhas?" },
+  house: { en: "How many houses?", pt: "Quantas casas?" },
+};
+
+/** "How many apples?" for a picture, so the teacher's form can fill it in. */
+export function countQuestion(picture: KidsPicture, language: KidsLanguage): string {
+  return COUNT_QUESTIONS[picture][language];
+}
+
+export const COUNT_INSTRUCTION: InEachLanguage<string> = {
+  en: "Count the pictures, then tap the number.",
+  pt: "Conta as imagens e depois toca no número.",
+};
+
+/** The fewest and most pictures a counting round shows. */
+export const MIN_COUNT = 1;
+export const MAX_COUNT = 10;
+
+/**
+ * Three number buttons for a count: the count and its neighbours, kept
+ * between 1 and 10, and turned round so the right one is not always in the
+ * middle. A teacher can change the other two.
+ */
+export function suggestedNumbers(count: number): number[] {
+  const low = Math.min(Math.max(count - 1, MIN_COUNT), MAX_COUNT - 2);
+  const numbers = [low, low + 1, low + 2];
+  const turn = count % 3;
+  return [...numbers.slice(turn), ...numbers.slice(0, turn)];
+}
+
+/** Is the number a child tapped the right one? The screen and the tests both ask this. */
+export function markCount(round: Pick<CountRound, "count">, tapped: number): boolean {
+  return tapped === round.count;
+}
+
+function countRound(picture: KidsPicture, count: number, choices: number[]): CountRound {
+  return { picture, count, choices, question: COUNT_QUESTIONS[picture] };
+}
+
 // --- The sets ---
 //
 // Two sets from the same sixteen pictures, grouped differently: proof that a
@@ -156,7 +248,24 @@ export const KIDS_SETS: KidsSet[] = [
       ["fish", "egg", "car", "house"],
     ),
   },
+  {
+    id: "count-with-leo-1",
+    kind: "count",
+    title: { en: "Count with Leo 1", pt: "Conta com o Leo 1" },
+    instruction: COUNT_INSTRUCTION,
+    rounds: [
+      countRound("apple", 3, [3, 5, 2]),
+      countRound("duck", 5, [4, 6, 5]),
+      countRound("ball", 2, [1, 2, 3]),
+      countRound("star", 6, [6, 8, 7]),
+    ],
+  },
 ];
+
+/** The picture on an activity's tile: the first one it shows. */
+export function setPicture(set: KidsSet): KidsPicture {
+  return set.kind === "count" ? set.rounds[0].picture : set.rounds[0].cards[0].picture;
+}
 
 export function findKidsSet(id: string): KidsSet | undefined {
   return KIDS_SETS.find((s) => s.id === id);
@@ -197,6 +306,32 @@ export function problemsWithSet(set: KidsSet): string[] {
   for (const language of ["en", "pt"] as const) {
     if (!set.title[language]?.trim()) problems.push(`${set.id}: no title in ${language}`);
     if (!set.instruction[language]?.trim()) problems.push(`${set.id}: no instruction in ${language}`);
+  }
+  if (set.kind === "count") {
+    set.rounds.forEach((round, r) => {
+      const where = `${set.id} round ${r + 1} ${round.picture}`;
+      if (!(KIDS_PICTURES as readonly string[]).includes(round.picture)) problems.push(`${where}: no such picture`);
+      // The same rules as a teacher's counting round, written out in English.
+      const english: Record<CountRoundProblem, string> = {
+        countOutOfRange: `${round.count} pictures, not ${MIN_COUNT} to ${MAX_COUNT}`,
+        wrongNumberOfNumbers: `${round.choices.length} number buttons`,
+        numberOutOfRange: `a number button that is not ${MIN_COUNT} to ${MAX_COUNT}`,
+        sameNumberTwice: "the same number twice",
+        countNotAChoice: `the right number ${round.count} is not one of the buttons`,
+        noQuestion: "no question",
+        questionTooLong: "the question is too long",
+      };
+      for (const language of ["en", "pt"] as const) {
+        for (const code of countRoundProblems(round.count, round.choices, round.question[language] ?? "")) {
+          if (code === "noQuestion" || code === "questionTooLong") problems.push(`${where}: ${english[code]} in ${language}`);
+          else if (language === "en") problems.push(`${where}: ${english[code]}`);
+        }
+      }
+      if (round.question.pt.trim().toLowerCase() === round.question.en.trim().toLowerCase()) {
+        problems.push(`${where}: the Portuguese question is the English one`);
+      }
+    });
+    return problems;
   }
   set.rounds.forEach((round, r) => {
     if (round.cards.length !== CARDS_PER_ROUND) problems.push(`${set.id} round ${r + 1}: ${round.cards.length} cards, not ${CARDS_PER_ROUND}`);
@@ -257,6 +392,31 @@ export function letterCardProblems(word: string, choices: string[], answer: stri
   return problems;
 }
 
+export type CountRoundProblem =
+  | "countOutOfRange" | "wrongNumberOfNumbers" | "numberOutOfRange" | "sameNumberTwice"
+  | "countNotAChoice" | "noQuestion" | "questionTooLong";
+
+/** A question longer than this would not fit above the pictures. */
+export const MAX_QUESTION_LENGTH = 100;
+
+const isWholeNumberInRange = (n: unknown) => Number.isInteger(n) && (n as number) >= MIN_COUNT && (n as number) <= MAX_COUNT;
+
+/**
+ * Everything wrong with one counting round, as names, for the built-in check
+ * and the teacher's form alike. Empty means the round is fine.
+ */
+export function countRoundProblems(count: number, choices: number[], question: string): CountRoundProblem[] {
+  const problems: CountRoundProblem[] = [];
+  if (!isWholeNumberInRange(count)) problems.push("countOutOfRange");
+  if (choices.length < 2 || choices.length > 4) problems.push("wrongNumberOfNumbers");
+  if (choices.some((n) => !isWholeNumberInRange(n))) problems.push("numberOutOfRange");
+  if (new Set(choices).size !== choices.length) problems.push("sameNumberTwice");
+  if (!choices.includes(count)) problems.push("countNotAChoice");
+  if (!question.trim()) problems.push("noQuestion");
+  if (question.trim().length > MAX_QUESTION_LENGTH) problems.push("questionTooLong");
+  return problems;
+}
+
 // --- Activities a teacher makes, in the Kids studio ---
 //
 // A teacher fills in a form at /teacher/kids-activities and what comes out is
@@ -283,21 +443,32 @@ export interface StudioCard {
   answer: string;
 }
 
-/** Everything the teacher's form sends: what is stored, less who and when. */
-export interface StudioActivityDetails {
+/** One counting round, as the teacher filled it in. The right number is `count`. */
+export interface StudioCountRound {
+  picture: KidsPicture;
+  count: number;
+  choices: number[];
+  question: string;
+}
+
+interface StudioBase {
   form: string;
   subject: string;
   language: KidsLanguage;
   title: string;
   instruction: string;
-  rounds: { cards: StudioCard[] }[];
 }
 
+/** Everything the teacher's form sends: what is stored, less who and when. */
+export type StudioActivityDetails =
+  | (StudioBase & { kind: "firstLetter"; rounds: { cards: StudioCard[] }[] })
+  | (StudioBase & { kind: "count"; rounds: StudioCountRound[] });
+
 export type StudioProblemCode =
-  | "chooseClass" | "chooseSubject" | "chooseLanguage"
+  | "chooseKind" | "chooseClass" | "chooseSubject" | "chooseLanguage"
   | "noTitle" | "titleTooLong" | "noInstruction" | "instructionTooLong"
   | "noRounds" | "tooManyRounds" | "notFourCards" | "noPicture"
-  | LetterCardProblem;
+  | LetterCardProblem | CountRoundProblem;
 
 /** A problem, and where it is: round and card count from 1, as a teacher would. */
 export interface StudioProblem {
@@ -316,8 +487,23 @@ export function suggestedCard(picture: KidsPicture, language: KidsLanguage): Stu
   return { picture, word, choices: [...choices], answer: firstLetter(word) };
 }
 
+/**
+ * The counting round the form starts with when a teacher picks a picture:
+ * that many of it, number buttons around the count, and the picture's own
+ * question in the activity's language.
+ */
+export function suggestedCountRound(picture: KidsPicture, count: number, language: KidsLanguage): StudioCountRound {
+  return { picture, count, choices: suggestedNumbers(count), question: COUNT_QUESTIONS[picture][language] };
+}
+
 function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
+}
+
+/** A number the form sent, or NaN (which every range check refuses). */
+function wholeNumber(value: unknown): number {
+  const n = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN;
+  return Number.isInteger(n) ? n : NaN;
 }
 
 /**
@@ -330,11 +516,16 @@ export function checkStudioActivity(input: unknown):
   const raw = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
   const problems: StudioProblem[] = [];
 
+  // No kind at all is Look and say: the only kind there was before counting.
+  const kind = raw.kind === "count" ? "count"
+    : raw.kind === undefined || raw.kind === null || raw.kind === "firstLetter" ? "firstLetter" : null;
+  if (!kind) problems.push({ code: "chooseKind" });
+
   const form = text(raw.form);
   if (!KIDS_FORMS.includes(form)) problems.push({ code: "chooseClass" });
   const subject = text(raw.subject);
   if (!subjectEnum.safeParse(subject).success) problems.push({ code: "chooseSubject" });
-  const language = raw.language === "en" || raw.language === "pt" ? raw.language : null;
+  const language: KidsLanguage | null = raw.language === "en" ? "en" : raw.language === "pt" ? "pt" : null;
   if (!language) problems.push({ code: "chooseLanguage" });
 
   const title = text(raw.title);
@@ -348,7 +539,20 @@ export function checkStudioActivity(input: unknown):
   if (rawRounds.length === 0) problems.push({ code: "noRounds" });
   if (rawRounds.length > MAX_STUDIO_ROUNDS) problems.push({ code: "tooManyRounds" });
 
-  const rounds = rawRounds.slice(0, MAX_STUDIO_ROUNDS).map((rawRound, r) => {
+  // Counting: one picture, a count, number buttons and a question a round.
+  const countRounds = rawRounds.slice(0, MAX_STUDIO_ROUNDS).map((rawRound, r) => {
+    const round = (rawRound && typeof rawRound === "object" ? rawRound : {}) as Record<string, unknown>;
+    const where = { round: r + 1 };
+    const picture = text(round.picture);
+    if (kind === "count" && !(KIDS_PICTURES as readonly string[]).includes(picture)) problems.push({ code: "noPicture", ...where });
+    const count = wholeNumber(round.count);
+    const choices = (Array.isArray(round.choices) ? round.choices : []).map(wholeNumber);
+    const question = text(round.question);
+    if (kind === "count") for (const code of countRoundProblems(count, choices, question)) problems.push({ code, ...where });
+    return { picture: picture as KidsPicture, count, choices, question };
+  });
+
+  const rounds = kind === "count" ? [] : rawRounds.slice(0, MAX_STUDIO_ROUNDS).map((rawRound, r) => {
     const rawCards = rawRound && Array.isArray((rawRound as { cards?: unknown }).cards)
       ? (rawRound as { cards: unknown[] }).cards : [];
     if (rawCards.length !== CARDS_PER_ROUND) problems.push({ code: "notFourCards", round: r + 1 });
@@ -366,8 +570,9 @@ export function checkStudioActivity(input: unknown):
     return { cards };
   });
 
-  if (problems.length > 0 || !language) return { ok: false, problems };
-  return { ok: true, details: { form, subject, language, title, instruction, rounds } };
+  if (problems.length > 0 || !language || !kind) return { ok: false, problems };
+  const base = { form, subject, language, title, instruction };
+  return { ok: true, details: kind === "count" ? { ...base, kind, rounds: countRounds } : { ...base, kind, rounds } };
 }
 
 /** "teacher-12": the set id a teacher's activity is played and starred under. */
@@ -388,12 +593,24 @@ export function studioIdFrom(setId: string): number | null {
  */
 export function studioActivityToSet(id: number, details: StudioActivityDetails): KidsSet {
   const both = <T,>(value: T): InEachLanguage<T> => ({ en: value, pt: value });
-  return {
+  const base = {
     id: studioSetId(id),
-    kind: "firstLetter",
     language: details.language,
     title: both(details.title),
     instruction: both(details.instruction),
+  };
+  if (details.kind === "count") {
+    return {
+      ...base,
+      kind: "count",
+      rounds: details.rounds.map((round) => ({
+        picture: round.picture, count: round.count, choices: round.choices, question: both(round.question),
+      })),
+    };
+  }
+  return {
+    ...base,
+    kind: "firstLetter",
     rounds: details.rounds.map((round) => ({
       cards: round.cards.map((card) => ({
         picture: card.picture,

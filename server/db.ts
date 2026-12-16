@@ -157,6 +157,7 @@ CREATE TABLE IF NOT EXISTS kids_activities (
   form TEXT NOT NULL,
   subject TEXT NOT NULL,
   language TEXT NOT NULL,
+  kind TEXT,
   title TEXT NOT NULL,
   instruction TEXT NOT NULL,
   rounds JSONB NOT NULL,
@@ -307,6 +308,13 @@ const ONLINE_LESSONS_ADDED_COLUMNS: { name: string; type: string }[] = [
   { name: "notes_link", type: "TEXT" },
 ];
 
+// Columns added to kids_activities after it first shipped. `kind` is nullable
+// with no default on purpose: an activity saved before counting existed reads
+// NULL, and NULL is read as Look and say — so no row has to be rewritten.
+const KIDS_ACTIVITIES_ADDED_COLUMNS: { name: string; type: string }[] = [
+  { name: "kind", type: "TEXT" },
+];
+
 // Filled in below depending on which database we use.
 let activeDb: unknown;
 let pgPoolInstance: pg.Pool | undefined;
@@ -352,6 +360,9 @@ if (usePostgres) {
     }
     for (const col of ONLINE_LESSONS_ADDED_COLUMNS) {
       await pgPoolInstance!.query(`ALTER TABLE online_lessons ADD COLUMN IF NOT EXISTS ${col.name} ${col.type}`);
+    }
+    for (const col of KIDS_ACTIVITIES_ADDED_COLUMNS) {
+      await pgPoolInstance!.query(`ALTER TABLE kids_activities ADD COLUMN IF NOT EXISTS ${col.name} ${col.type}`);
     }
     // Columns the app no longer uses (see server/retired-columns.ts).
     for (const { table, column } of RETIRED_COLUMNS) {
@@ -425,6 +436,10 @@ if (usePostgres) {
     }
     for (const col of ONLINE_LESSONS_ADDED_COLUMNS) {
       try { await client.execute(`ALTER TABLE online_lessons ADD COLUMN ${col.name} ${col.type}`); }
+      catch { /* column already present */ }
+    }
+    for (const col of KIDS_ACTIVITIES_ADDED_COLUMNS) {
+      try { await client.execute(`ALTER TABLE kids_activities ADD COLUMN ${col.name} ${col.type}`); }
       catch { /* column already present */ }
     }
     // Columns the app no longer uses (see server/retired-columns.ts). SQLite

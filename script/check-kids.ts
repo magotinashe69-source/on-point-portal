@@ -22,7 +22,7 @@ import { pt } from "../client/src/lib/i18n/pt";
 import { formEnum, isKidsForm, isPrimaryForm, KIDS_FORMS } from "../shared/schema";
 import {
   KIDS_PICTURES, KIDS_SETS, firstLetter, isPossibleStars, maxStars, problemsWithSet, starsFor,
-  type KidsLanguage, type KidsSet,
+  type KidsLanguage, type LetterSet,
 } from "../shared/kids-activities";
 import { storage } from "../server/storage";
 import { Browser, type Page } from "./chrome";
@@ -82,13 +82,15 @@ class Session {
 }
 
 const stamp = Date.now().toString().slice(-6);
-const SET_1 = KIDS_SETS[0];
-const SET_2 = KIDS_SETS[1];
+// The Look and say sets. Count the objects has its own check (check:kids-count).
+const LETTER_SETS = KIDS_SETS.filter((s): s is LetterSet => s.kind === "firstLetter");
+const SET_1 = LETTER_SETS[0];
+const SET_2 = LETTER_SETS[1];
 
 // ===========================================================================
 function checkTheSets() {
   section("The activity sets");
-  check(KIDS_SETS.length >= 2, "there are two sets, made from the same pictures", `${KIDS_SETS.length}`);
+  check(LETTER_SETS.length >= 2, "there are two Look and say sets, made from the same pictures", `${LETTER_SETS.length}`);
   check(new Set(KIDS_SETS.map((s) => s.id)).size === KIDS_SETS.length, "every set has its own id");
   for (const set of KIDS_SETS) {
     const problems = problemsWithSet(set);
@@ -98,11 +100,11 @@ function checkTheSets() {
   for (const picture of KIDS_PICTURES) {
     check(existsSync(`client/public/kids/pictures/${picture}.svg`), `the picture "${picture}" ships with the app`);
   }
-  const used = new Set(KIDS_SETS.flatMap((s) => s.rounds.flatMap((r) => r.cards.map((c) => c.picture))));
+  const used = new Set(LETTER_SETS.flatMap((s) => s.rounds.flatMap((r) => r.cards.map((c) => c.picture))));
   check(used.size === KIDS_PICTURES.length, "every picture is used", `${used.size} of ${KIDS_PICTURES.length}`);
 
   // The checker itself must catch a broken set, or the passes above mean nothing.
-  const broken: KidsSet = JSON.parse(JSON.stringify(SET_1));
+  const broken: LetterSet = JSON.parse(JSON.stringify(SET_1));
   broken.rounds[0].cards[0].answer.pt = "b";            // autocarro does not start with b
   broken.rounds[1].cards.pop();                          // three cards
   broken.rounds[2].cards[0].say.pt = broken.rounds[2].cards[0].say.en; // English pasted in
@@ -115,7 +117,7 @@ function checkTheSets() {
   const bus = SET_1.rounds[0].cards[0];
   check(bus.answer.en === "b" && bus.answer.pt === "a", "bus is b; autocarro is a", JSON.stringify(bus.answer));
   check(firstLetter("árvore") === "a" && firstLetter("Chapéu") === "c", "an accent is not part of the letter tapped");
-  const positions = new Set(KIDS_SETS.flatMap((s) => s.rounds.flatMap((r) => r.cards.flatMap((c) =>
+  const positions = new Set(LETTER_SETS.flatMap((s) => s.rounds.flatMap((r) => r.cards.flatMap((c) =>
     (["en", "pt"] as const).map((l) => c.choices[l].indexOf(c.answer[l]))))));
   check(positions.size === 3, "the right letter is not always in the same place");
 
@@ -305,12 +307,12 @@ async function attr(page: Page, testId: string, name: string): Promise<string> {
 }
 
 /** Answer every card of the round on screen; `wrongCard` gets a wrong letter first. */
-async function answerRound(page: Page, set: KidsSet, roundIndex: number, lang: KidsLanguage) {
+async function answerRound(page: Page, set: LetterSet, roundIndex: number, lang: KidsLanguage) {
   const round = set.rounds[roundIndex];
   for (let i = 0; i < round.cards.length; i++) await page.click(`kids-choice-${i}-${round.cards[i].answer[lang]}`);
 }
 
-async function playWholeSet(page: Page, set: KidsSet, lang: KidsLanguage) {
+async function playWholeSet(page: Page, set: LetterSet, lang: KidsLanguage) {
   for (let r = 0; r < set.rounds.length; r++) {
     await page.waitFor(`return document.querySelector('[data-testid="kids-progress"]')?.dataset.round === "${r + 1}"`, `round ${r + 1}`);
     await answerRound(page, set, r, lang);

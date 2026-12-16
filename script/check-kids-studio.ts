@@ -90,8 +90,14 @@ class Session {
 
 const stamp = Date.now().toString().slice(-6);
 
-/** A complete, correct activity: one round of four pictures, as the form fills it in. */
-function activityForm(overrides: Partial<StudioActivityDetails> = {}, pictures: KidsPicture[] = ["cat", "dog", "sun", "fish"]) {
+type LetterDetails = Extract<StudioActivityDetails, { kind: "firstLetter" }>;
+
+/**
+ * A complete, correct Look and say activity: one round of four pictures, as
+ * the form fills it in. It sends NO kind on purpose, as the studio did before
+ * counting existed: that must still be read as Look and say.
+ */
+function activityForm(overrides: Partial<Omit<LetterDetails, "kind">> = {}, pictures: KidsPicture[] = ["cat", "dog", "sun", "fish"]): Omit<LetterDetails, "kind"> {
   const language = overrides.language ?? "en";
   return {
     form: "ECD A",
@@ -128,8 +134,8 @@ function checkTheRules() {
     title: `  Spaced ${stamp}  `,
     rounds: [{ cards: [{ picture: "cat", word: " cat ", choices: ["C", " k ", "g"], answer: "C" }, ...activityForm().rounds[0].cards.slice(1)] }],
   }));
-  check(tidy.ok && tidy.details.title === `Spaced ${stamp}` && tidy.details.rounds[0].cards[0].choices.join("") === "ckg"
-    && tidy.details.rounds[0].cards[0].answer === "c",
+  check(tidy.ok && tidy.details.kind === "firstLetter" && tidy.details.title === `Spaced ${stamp}`
+    && tidy.details.rounds[0].cards[0].choices.join("") === "ckg" && tidy.details.rounds[0].cards[0].answer === "c",
     "spaces are trimmed and letters made lower case before checking", JSON.stringify(tidy));
 
   const card0 = activityForm().rounds[0].cards[0];
@@ -402,6 +408,16 @@ async function attr(page: Page, testId: string, name: string): Promise<string> {
   return page.evaluate<string>(`return document.querySelector('[data-testid="${testId}"]')?.getAttribute("${name}") ?? ""`);
 }
 
+// Waiting for a save or a removal is done on the SCREEN, and the database is
+// read once, afterwards. This script opens the same SQLite file as the server,
+// and reading it over and over while the server writes can make that write
+// fail with "database is locked" (SQLITE_BUSY): it did, once, on a removal.
+
+/** Has the teacher's list got an activity with this title? Then its save is finished. */
+async function listShowsTitle(page: Page, title: string): Promise<boolean> {
+  return page.evaluate<boolean>(`return [...document.querySelectorAll('[data-testid^="text-studio-title-"]')].some((e) => e.innerText === ${JSON.stringify(title)})`);
+}
+
 async function inputValue(page: Page, testId: string): Promise<string> {
   return page.evaluate<string>(`return document.querySelector('[data-testid="${testId}"]')?.value ?? ""`);
 }
@@ -500,18 +516,16 @@ async function inTheBrowser(people: { zanele: { email: string }; amara: { fullNa
 
   section("In a browser: saving it, and a child playing it");
   await page.click("button-studio-save");
-  const savedRow = await waitUntil(async () =>
-    (await db.select().from(kidsActivities).where(eq(kidsActivities.title, `Farm ${stamp}`))).length === 1, 10000);
-  check(savedRow, "Save writes the activity");
+  check(await waitUntil(() => listShowsTitle(page, `Farm ${stamp}`), 10000), "Save puts it in her list");
   const [row] = await db.select().from(kidsActivities).where(eq(kidsActivities.title, `Farm ${stamp}`));
   if (!row) {
     check(false, "the saved activity was found", "the rest of the browser walk needs it, so it is SKIPPED, not passing");
     return;
   }
   check(row.form === "ECD A" && row.subject === "ENGLISH" && row.language === "en"
-    && row.rounds[0].cards.map((c) => `${c.picture}:${c.answer}`).join(",") === "duck:d,egg:e,hat:h,moon:m",
+    && (row.rounds as LetterDetails["rounds"])[0].cards.map((c) => `${c.picture}:${c.answer}`).join(",") === "duck:d,egg:e,hat:h,moon:m",
     "with the class, subject, language, pictures and right letters she chose", JSON.stringify(row.rounds));
-  check(await waitUntil(() => page.exists(`studio-activity-${row.id}`), 10000), "it appears in her list");
+  check(await page.exists(`studio-activity-${row.id}`), "it is in her list under its own id");
   check(!(await page.exists("studio-problems")), "and the form is empty again for the next one");
 
   const teacherSet = studioSetId(row.id);
@@ -538,16 +552,16 @@ async function inTheBrowser(people: { zanele: { email: string }; amara: { fullNa
     "Edit fills the form with the saved activity");
   await page.fill("input-studio-title", `Farm changed ${stamp}`);
   await page.click("button-studio-save");
-  check(await waitUntil(async () => (await storage.getKidsActivity(row.id))?.title === `Farm changed ${stamp}`, 10000),
-    "Save changes stores the new title");
+  check(await waitUntil(() => listShowsTitle(page, `Farm changed ${stamp}`), 10000), "Save changes shows the new title in her list");
+  check((await storage.getKidsActivity(row.id))?.title === `Farm changed ${stamp}`, "and stores it");
   await child.click("kids-back-to-lessons");
   check(await waitUntil(async () => (await child.textOf(`kids-set-${teacherSet}`)).includes(`Farm changed ${stamp}`), 10000),
     "Amara's My lessons shows the new title, without signing in again");
 
   await page.click(`button-studio-remove-${row.id}`);
   await page.click("button-studio-confirm-remove");
-  check(await waitUntil(async () => !(await storage.getKidsActivity(row.id)), 10000), "Remove takes it away");
-  check(await waitUntil(async () => !(await page.exists(`studio-activity-${row.id}`)), 10000), "and out of her list");
+  check(await waitUntil(async () => !(await page.exists(`studio-activity-${row.id}`)), 10000), "Remove takes it out of her list");
+  check(!(await storage.getKidsActivity(row.id)), "and out of the database");
   await child.click("kids-nav-home");
   await child.click("kids-nav-lessons");
   await child.waitForTestId(`kids-set-${KIDS_SETS[0].id}`);

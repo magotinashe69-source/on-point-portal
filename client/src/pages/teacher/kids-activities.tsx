@@ -1,16 +1,20 @@
-// The Kids studio: a teacher makes a "Look and say" activity for one of their
-// Kids classes (ECD A, ECD B, Stage 1, Stage 2) by filling in a form. No coding.
+// The Kids studio: a teacher makes an activity for one of their Kids classes
+// (ECD A, ECD B, Stage 1, Stage 2) by filling in a form. No coding. Two kinds:
 //
-// For each round the teacher picks four pictures from the built-in library.
-// Each picture comes with its word, three letters and the right one already
-// filled in (suggestedCard), in the language the teacher chose, and every part
-// can be changed. Preview plays it with the very screen the children use.
+//   * Look and say: each round, four pictures from the built-in library. Each
+//     comes with its word, three letters and the right one already filled in
+//     (suggestedCard), in the language the teacher chose.
+//   * Count the objects: each round, one picture, how many to show, number
+//     buttons and the question, filled in too (StudioCountRound).
+//
+// Every part can be changed. Preview plays it with the very screen the
+// children use.
 //
 // The screen is tidiness; the server is the lock. Every rule (own classes
 // only, a complete and correct activity) is checked again in server/routes.ts
 // with the same checkStudioActivity(), whatever this page sends.
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation, Link } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { ArrowLeft, Loader2, Pencil, Trash2, Plus, Eye, ImagePlus } from "lucide-react";
@@ -27,14 +31,17 @@ import {
 import { ThemeToggle } from "@/components/theme-toggle";
 import { QueryError } from "@/components/QueryError";
 import { LookAndSay } from "@/components/kids/LookAndSay";
+import { CountObjects } from "@/components/kids/CountObjects";
+import { StudioCountRound, numberBoxes, type DraftCountRound } from "@/components/kids/StudioCountRound";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/lib/auth";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { serverMessage, SUBJECT_CODES, subjectName, useLanguage, useT, type Translation } from "@/lib/i18n";
 import {
-  CARDS_PER_ROUND, FIRST_LETTER_INSTRUCTION, KIDS_PICTURES, MAX_STUDIO_ROUNDS,
-  checkStudioActivity, picturePath, pictureWord, studioActivityToSet, suggestedCard,
-  type KidsLanguage, type KidsPicture, type StudioActivityDetails, type StudioCard, type StudioProblem,
+  CARDS_PER_ROUND, COUNT_INSTRUCTION, FIRST_LETTER_INSTRUCTION, KIDS_PICTURES, MAX_STUDIO_ROUNDS,
+  checkStudioActivity, countQuestion, picturePath, pictureWord, studioActivityToSet, suggestedCard,
+  type KidsKind, type KidsLanguage, type KidsPicture, type StudioActivityDetails, type StudioCard,
+  type StudioCountRound as SavedCountRound, type StudioProblem,
 } from "@shared/kids-activities";
 import type { KidsActivityRow } from "@shared/schema";
 import logoPath from "@assets/logo.webp";
@@ -51,51 +58,93 @@ interface StudioReply {
 // are names, not interface text, so they are not in the dictionaries.
 const LANGUAGE_NAMES: Record<KidsLanguage, string> = { en: "English", pt: "Português" };
 
-/** The form as it is being filled in. A card is null until a picture is chosen. */
+/** The sentence each kind starts with, in each language. */
+const INSTRUCTIONS: Record<KidsKind, Record<KidsLanguage, string>> = {
+  firstLetter: FIRST_LETTER_INSTRUCTION,
+  count: COUNT_INSTRUCTION,
+};
+
+/**
+ * The form as it is being filled in. `rounds` are Look and say rounds (a card
+ * is null until its picture is chosen); `countRounds` are Count the objects
+ * rounds (null until the picture is chosen). Only the chosen kind's are sent.
+ */
 interface Draft {
+  kind: KidsKind;
   form: string;
   subject: string;
   language: KidsLanguage;
   title: string;
   instruction: string;
   rounds: { cards: (StudioCard | null)[] }[];
+  countRounds: (DraftCountRound | null)[];
 }
 
 function emptyRound(): Draft["rounds"][number] {
   return { cards: Array.from({ length: CARDS_PER_ROUND }, () => null) };
 }
 
-function emptyDraft(language: KidsLanguage): Draft {
+function emptyDraft(language: KidsLanguage, kind: KidsKind = "firstLetter"): Draft {
   return {
-    form: "", subject: "", language, title: "",
-    instruction: FIRST_LETTER_INSTRUCTION[language],
+    kind, form: "", subject: "", language, title: "",
+    instruction: INSTRUCTIONS[kind][language],
     rounds: [emptyRound()],
+    countRounds: [null],
   };
 }
 
-/** What is sent: an unchosen card as an empty one, and empty letter boxes left out. */
+/** What is sent: an unchosen card or round as an empty one, and empty boxes left out. */
 function toSend(draft: Draft): unknown {
+  const { rounds, countRounds, ...rest } = draft;
+  if (draft.kind === "count") {
+    return {
+      ...rest,
+      rounds: countRounds.map((round) => (round
+        ? { ...round, choices: round.choices.filter((c) => c !== "").map(Number) }
+        : {})),
+    };
+  }
   return {
-    ...draft,
-    rounds: draft.rounds.map((round) => ({
+    ...rest,
+    rounds: rounds.map((round) => ({
       cards: round.cards.map((card) => (card ? { ...card, choices: card.choices.filter((c) => c !== "") } : {})),
     })),
   };
 }
 
-/** A saved activity back into the form, to change it. */
+/** A saved activity back into the form, to change it. No kind saved is Look and say. */
 function draftFrom(row: KidsActivityRow): Draft {
+  const language: KidsLanguage = row.language === "pt" ? "pt" : "en";
+  const base = {
+    form: row.form, subject: row.subject, language, title: row.title, instruction: row.instruction,
+  };
+  if (row.kind === "count") {
+    return {
+      ...base,
+      kind: "count",
+      rounds: [emptyRound()],
+      countRounds: (row.rounds as SavedCountRound[]).map((round) => ({
+        ...round,
+        // Three number boxes, as a new round has, so there is room to add one back.
+        choices: [...round.choices.map(String), "", ""].slice(0, Math.max(3, round.choices.length)),
+      })),
+    };
+  }
   return {
-    form: row.form,
-    subject: row.subject,
-    language: row.language === "pt" ? "pt" : "en",
-    title: row.title,
-    instruction: row.instruction,
-    rounds: (row.rounds as StudioActivityDetails["rounds"]).map((round) => ({
+    ...base,
+    kind: "firstLetter",
+    countRounds: [null],
+    rounds: (row.rounds as { cards: StudioCard[] }[]).map((round) => ({
       // Three letter boxes, as a new card has, so there is room to add one back.
       cards: round.cards.map((card) => ({ ...card, choices: [...card.choices, "", ""].slice(0, Math.max(3, card.choices.length)) })),
     })),
   };
+}
+
+/** The picture on a saved activity's line in the list. */
+function firstPictureOf(row: KidsActivityRow): KidsPicture | undefined {
+  const first = row.rounds[0] as { picture?: string; cards?: { picture: string }[] } | undefined;
+  return (row.kind === "count" ? first?.picture : first?.cards?.[0]?.picture) as KidsPicture | undefined;
 }
 
 /**
@@ -134,11 +183,13 @@ export default function TeacherKidsActivities() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [problems, setProblems] = useState<StudioProblem[]>([]);
   const [serverProblem, setServerProblem] = useState<string | null>(null);
-  // The card whose picture is being chosen, if any.
+  // The card (or, for counting, the round: card -1) whose picture is being chosen.
   const [picking, setPicking] = useState<{ round: number; card: number } | null>(null);
   // The activity being previewed, and how many stars the preview ended with.
   const [preview, setPreview] = useState<StudioActivityDetails | null>(null);
   const [previewStars, setPreviewStars] = useState<number | null>(null);
+  // Made once per preview, so the game is not handed a new activity on every redraw.
+  const previewSet = useMemo(() => (preview ? studioActivityToSet(0, preview) : null), [preview]);
 
   useEffect(() => {
     if (!teacher) setLocation("/teacher/login");
@@ -176,21 +227,48 @@ export default function TeacherKidsActivities() {
     change((d) => ({
       ...d,
       language,
-      instruction: d.instruction === FIRST_LETTER_INSTRUCTION[d.language] || !d.instruction.trim()
-        ? FIRST_LETTER_INSTRUCTION[language] : d.instruction,
+      instruction: d.instruction === INSTRUCTIONS[d.kind][d.language] || !d.instruction.trim()
+        ? INSTRUCTIONS[d.kind][language] : d.instruction,
       rounds: d.rounds.map((r) => ({ cards: r.cards.map((c) => (c ? suggestedCard(c.picture, language) : c)) })),
+      // "How many apples?" becomes "Quantas maçãs?"; the counts and numbers stay.
+      countRounds: d.countRounds.map((r) => (r ? { ...r, question: countQuestion(r.picture, language) } : r)),
     }));
+  }
+
+  /** A new kind of activity starts its rounds again, with that kind's instruction. */
+  function changeKind(kind: KidsKind) {
+    if (kind === draft.kind) return;
+    change((d) => ({
+      ...emptyDraft(d.language, kind),
+      form: d.form, subject: d.subject, title: d.title,
+    }));
+  }
+
+  function changeCountRound(round: number, update: (r: DraftCountRound) => DraftCountRound) {
+    change((d) => ({ ...d, countRounds: d.countRounds.map((r, ri) => (ri === round && r ? update(r) : r)) }));
   }
 
   function choosePicture(picture: KidsPicture) {
     if (!picking) return;
     const { round, card } = picking;
-    change((d) => ({
-      ...d,
-      rounds: d.rounds.map((r, ri) => ri !== round ? r : {
-        cards: r.cards.map((c, ci) => (ci === card ? suggestedCard(picture, d.language) : c)),
-      }),
-    }));
+    if (draft.kind === "count") {
+      // A new picture keeps the count already chosen (3 to start with).
+      change((d) => ({
+        ...d,
+        countRounds: d.countRounds.map((r, ri) => {
+          if (ri !== round) return r;
+          const count = r?.count ?? 3;
+          return { picture, count, choices: r?.choices ?? numberBoxes(count), question: countQuestion(picture, d.language) };
+        }),
+      }));
+    } else {
+      change((d) => ({
+        ...d,
+        rounds: d.rounds.map((r, ri) => ri !== round ? r : {
+          cards: r.cards.map((c, ci) => (ci === card ? suggestedCard(picture, d.language) : c)),
+        }),
+      }));
+    }
     setPicking(null);
   }
 
@@ -332,6 +410,21 @@ export default function TeacherKidsActivities() {
                 </div>
 
                 <div className="space-y-1.5">
+                  <Label>{t.kidsStudio.kindLabel}</Label>
+                  <div className="flex gap-2">
+                    {(["firstLetter", "count"] as const).map((kind) => (
+                      <Button key={kind} type="button" className="h-11 flex-1"
+                        variant={draft.kind === kind ? "default" : "outline"}
+                        aria-pressed={draft.kind === kind}
+                        onClick={() => changeKind(kind)} data-testid={`button-studio-kind-${kind}`}>
+                        {t.kidsStudio.kinds[kind]}
+                      </Button>
+                    ))}
+                  </div>
+                  <p className="text-sm text-muted-foreground">{t.kidsStudio.kindHint}</p>
+                </div>
+
+                <div className="space-y-1.5">
                   <Label>{t.kidsStudio.languageLabel}</Label>
                   <div className="flex gap-2">
                     {(["en", "pt"] as const).map((language) => (
@@ -352,14 +445,35 @@ export default function TeacherKidsActivities() {
                     onChange={(e) => { const title = e.target.value; change((d) => ({ ...d, title })); }}
                     data-testid="input-studio-title" />
                 </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="studio-instruction">{t.kidsStudio.instructionLabel}</Label>
-                  <Input id="studio-instruction" className="h-12 text-base" value={draft.instruction} maxLength={200}
-                    onChange={(e) => { const instruction = e.target.value; change((d) => ({ ...d, instruction })); }}
-                    data-testid="input-studio-instruction" />
-                </div>
+                {/* Counting asks its own question each round, so it needs no instruction box. */}
+                {draft.kind === "firstLetter" && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="studio-instruction">{t.kidsStudio.instructionLabel}</Label>
+                    <Input id="studio-instruction" className="h-12 text-base" value={draft.instruction} maxLength={200}
+                      onChange={(e) => { const instruction = e.target.value; change((d) => ({ ...d, instruction })); }}
+                      data-testid="input-studio-instruction" />
+                  </div>
+                )}
 
-                {draft.rounds.map((round, r) => (
+                {draft.kind === "count" && draft.countRounds.map((round, r) => (
+                  <section key={r} className="space-y-2 rounded-lg border p-3" data-testid={`studio-round-${r}`}>
+                    <div className="flex items-center justify-between">
+                      <h3 className="font-semibold">{t.kidsStudio.round(r + 1)}</h3>
+                      {draft.countRounds.length > 1 && (
+                        <Button type="button" variant="ghost" size="sm" data-testid={`button-studio-remove-round-${r}`}
+                          onClick={() => change((d) => ({ ...d, countRounds: d.countRounds.filter((_, i) => i !== r) }))}>
+                          {t.kidsStudio.removeRound}
+                        </Button>
+                      )}
+                    </div>
+                    <StudioCountRound round={round} index={r} language={draft.language}
+                      hasProblem={problems.some((p) => p.round === r + 1)}
+                      onPick={() => setPicking({ round: r, card: -1 })}
+                      onChange={(update) => changeCountRound(r, update)} />
+                  </section>
+                ))}
+
+                {draft.kind === "firstLetter" && draft.rounds.map((round, r) => (
                   <section key={r} className="space-y-2 rounded-lg border p-3" data-testid={`studio-round-${r}`}>
                     <div className="flex items-center justify-between">
                       <h3 className="font-semibold">{t.kidsStudio.round(r + 1)}</h3>
@@ -381,9 +495,11 @@ export default function TeacherKidsActivities() {
                   </section>
                 ))}
 
-                {draft.rounds.length < MAX_STUDIO_ROUNDS && (
+                {(draft.kind === "count" ? draft.countRounds.length : draft.rounds.length) < MAX_STUDIO_ROUNDS && (
                   <Button type="button" variant="outline" className="w-full h-11" data-testid="button-studio-add-round"
-                    onClick={() => change((d) => ({ ...d, rounds: [...d.rounds, emptyRound()] }))}>
+                    onClick={() => change((d) => d.kind === "count"
+                      ? { ...d, countRounds: [...d.countRounds, null] }
+                      : { ...d, rounds: [...d.rounds, emptyRound()] })}>
                     <Plus className="h-4 w-4 mr-2" />{t.kidsStudio.addRound}
                   </Button>
                 )}
@@ -431,7 +547,7 @@ export default function TeacherKidsActivities() {
             <h2 className="text-lg font-semibold">{t.kidsStudio.activities}</h2>
             {activities.length === 0 && <p className="text-muted-foreground" data-testid="text-studio-none">{t.kidsStudio.noActivities}</p>}
             {activities.map((row) => {
-              const firstPicture = (row.rounds as StudioActivityDetails["rounds"])[0]?.cards[0]?.picture;
+              const firstPicture = firstPictureOf(row);
               return (
                 <Card key={row.id} data-testid={`studio-activity-${row.id}`}>
                   <CardContent className="flex items-center gap-3 py-4">
@@ -439,7 +555,7 @@ export default function TeacherKidsActivities() {
                     <div className="min-w-0 flex-1">
                       <p className="font-semibold truncate" data-testid={`text-studio-title-${row.id}`}>{row.title}</p>
                       <p className="text-sm text-muted-foreground">
-                        {row.form} · {subjectName(t, row.subject)} · {LANGUAGE_NAMES[row.language === "pt" ? "pt" : "en"]} · {t.kidsStudio.rounds(row.rounds.length)}
+                        {t.kidsStudio.kinds[row.kind === "count" ? "count" : "firstLetter"]} · {row.form} · {subjectName(t, row.subject)} · {LANGUAGE_NAMES[row.language === "pt" ? "pt" : "en"]} · {t.kidsStudio.rounds(row.rounds.length)}
                       </p>
                     </div>
                     <Button type="button" variant="outline" size="sm" onClick={() => startEditing(row)}
@@ -501,8 +617,9 @@ export default function TeacherKidsActivities() {
             <DialogDescription>{t.kidsStudio.previewNote}</DialogDescription>
           </DialogHeader>
           <div className="kids-theme rounded-b-lg p-3">
-            {preview && previewStars === null && (
-              <LookAndSay set={studioActivityToSet(0, preview)} onFinished={setPreviewStars} />
+            {previewSet && previewStars === null && (previewSet.kind === "count"
+              ? <CountObjects set={previewSet} onFinished={setPreviewStars} />
+              : <LookAndSay set={previewSet} onFinished={setPreviewStars} />
             )}
             {previewStars !== null && (
               <div className="space-y-3 py-6 text-center">

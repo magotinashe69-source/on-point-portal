@@ -4283,14 +4283,17 @@ export async function registerRoutes(
 
   /** A stored row as the details the shared code works with. */
   function studioDetails(row: KidsActivityRow): StudioActivityDetails {
-    return {
+    const base = {
       form: row.form,
       subject: row.subject,
-      language: row.language === "pt" ? "pt" : "en",
+      language: row.language === "pt" ? "pt" as const : "en" as const,
       title: row.title,
       instruction: row.instruction,
-      rounds: row.rounds as StudioActivityDetails["rounds"],
     };
+    // NULL is an activity saved before counting existed: Look and say.
+    return row.kind === "count"
+      ? { ...base, kind: "count", rounds: row.rounds as Extract<StudioActivityDetails, { kind: "count" }>["rounds"] }
+      : { ...base, kind: "firstLetter", rounds: row.rounds as Extract<StudioActivityDetails, { kind: "firstLetter" }>["rounds"] };
   }
 
   /** "teacher-12" as a playable set, if it is in this pupil's own class. */

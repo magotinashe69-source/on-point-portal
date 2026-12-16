@@ -1625,7 +1625,8 @@ classes is sent to `/kids` instead of the normal home screen (`StudentHome` in
   `problemsWithSet()`. Pure.
 - `client/src/components/kids/` — `KidsShell` (its own theme and the top bar:
   Home, My lessons, stars, avatar with language and Sign out), `Leo` (the lion,
-  three moods, CSS only), `LookAndSay` (the activity layout).
+  three moods, CSS only), `LookAndSay` and `CountObjects` (the two games),
+  `ActivityParts` (the progress bar and Listen row both games share).
 - `client/src/pages/kids/` — home, lessons, play.
 - `client/src/lib/kids-sound.ts` — speech and chimes.
 - `client/public/kids/pictures/` — the 16 built-in pictures, drawn as SVG.
@@ -1635,8 +1636,8 @@ classes is sent to `/kids` instead of the normal home screen (`StudentHome` in
 **A new set is new data, not new code.** A set is rounds of four picture cards;
 each card has a picture, what to say, the choices and the right one, **in each
 language**: a bus is an "autocarro", so its first letter is "a" in Portuguese.
-Only the "firstLetter" kind exists; counting, matching or "tap the picture"
-would reuse the card layout as new kinds. Never change a set's `id`: stars are
+Two kinds exist: "firstLetter" (Look and say) and "count" (Count the objects,
+below); matching or "tap the picture" would be new kinds the same way. Never change a set's `id`: stars are
 stored against it. `npm run check:kids` runs `problemsWithSet()` over every set,
 including that each answer really is the first letter of its word, accents
 removed (árvore → a).
@@ -1711,9 +1712,10 @@ nothing else about it changed.
 
 ### The teacher studio — `/teacher/kids-activities`
 
-A teacher makes a Look and say activity for one of their Kids classes by
-filling in a form, with no coding: class, subject, the activity's language,
-title, instruction, and one to four rounds of four pictures. Picking a picture
+A teacher makes a Look and say or a Count the objects activity for one of
+their Kids classes by filling in a form, with no coding: the kind, class,
+subject, the activity's language, title, and one to four rounds. Look and say
+also has an instruction and four pictures a round; counting is described below. Picking a picture
 fills in its word, three letters and the right one in that language
 (`suggestedCard()`); the teacher can change any of them. **Preview** plays it
 with `LookAndSay`, the children's own screen, saving nothing. Saved, it is on
@@ -1774,7 +1776,59 @@ real browser: Zanele builds one on the screen (a missing picture and a wrong
 right letter are caught, Portuguese turns the duck into "pato"), previews and
 plays it with nothing saved, and saves it; Amara plays it; Zanele changes the
 title and Amara's list follows; Zanele removes it and it is gone for Amara.
-123 checks.
+The browser waits for the teacher's LIST to change, then reads the database
+once: polling the SQLite file while the server wrote to it once made a removal
+fail with "database is locked". 124 checks.
+
+### Count the objects
+
+The second game. The child sees the same picture 1 to 10 times, hears and reads
+"How many apples?" / "Quantas maçãs?", and taps one of three big numbers.
+Right: Leo cheers and Next appears. Wrong: that button fades, a gentle "Try
+again!", and no Next until the right one is tapped. Same Listen button, sounds,
+progress bar and star rule as Look and say: a star a round right at the FIRST
+tap, never fewer than one.
+
+- **Data:** `CountSet` / `CountRound` in `shared/kids-activities.ts` — a
+  picture, the count, three numbers and the question in each language.
+  `COUNT_QUESTIONS` holds a question for every library picture (Quantos /
+  Quantas to match the word), so a new picture needs one there too.
+  `markCount()` is the whole marking rule. Built-in set: "Count with Leo 1"
+  (`count-with-leo-1`).
+- **Studio:** choose "Count the objects", then per round a picture and how many
+  (1-10). The right number is ALWAYS how many are shown, so the teacher cannot
+  set it wrong; the form fills in three numbers around it
+  (`suggestedNumbers()`) and the question, and both can be changed. The checker
+  refuses a right number missing from the buttons, a number twice, a count
+  outside 1-10 and an empty question. No instruction box: each round asks its
+  own question. Component `client/src/components/kids/StudioCountRound.tsx`.
+- **Storage:** one nullable column, `kids_activities.kind` (added at start-up
+  by `KIDS_ACTIVITIES_ADDED_COLUMNS`, and in both `CREATE TABLE`s), no default.
+  **NULL is Look and say**, so every activity saved before counting existed
+  keeps working with no row rewritten — the same pattern as `staff_role`. A
+  form that names no kind is saved as Look and say too.
+- Everything else — the class wall, the children's addresses, stars, one
+  language — is the studio's, unchanged.
+
+### Proving it — `npm run check:kids-count`
+
+`script/check-kids-count.ts`. Without a server: four apples, 4 is right and 3
+and 5 wrong; stars 4, 3 and 1; the built-in set is right in both languages and
+a broken copy is caught; all 16 pictures have a question in both languages;
+the form's suggested numbers for 1-10; thirteen kinds of mistake caught. With
+`npm run dev`, made up: teachers Zanele (ECD A), Tafara (Stage 1), Musa (Form 1),
+administrator Rudo, pupils Amara (ECD A) and Kofi (ECD B). Zanele saves one
+stored as "count"; is refused ECD B with nothing written; Musa can make none;
+she cannot move it; Tafara gets 404 and it is unchanged; the database's own
+update refuses another class; Rudo makes one for ECD B. Amara is sent it, Kofi
+not even by id; Kofi's stars on it and impossible stars are refused; a NULL-kind
+row and a kind-less form are Look and say. In a real browser: Amara plays
+"Count with Leo 1" (the right number of pictures, Listen, a wrong tap with no
+Next, then right, 3 stars), and in Portuguese; Zanele builds one in the studio,
+a right number taken off the buttons is caught, previews it, saves it; Amara
+plays it; Zanele changes it to six apples and Amara sees six; Zanele removes it.
+It fails when marking always says right, or when the class check is removed.
+122 checks.
 
 ### Proving it — `npm run check:kids`
 
@@ -1792,6 +1846,7 @@ connection as a set ends and saves the stars once it returns, plays in
 Portuguese (autocarro, the letter a), and a phone with no Portuguese voice shows
 the words. Rudo signs in to his normal home screen and cannot open Kids; Tino on
 the same phone sees his own stars. Removing a pupil removes their stars.
+(The letter checks run over the Look and say sets only; counting has its own.)
 
 The card sign-in, with made-up cards: over HTTP, Kofi's card (ECD B) signs him
 in even read in lower case with spaces, an unknown card signs nobody in, and the
@@ -1805,7 +1860,7 @@ camera both lead to the typed login, where Kofi signs in with no "password is
 set" message over the Kids top bar. An unknown card is a gentle try again. The
 page in Portuguese, and Listen in Portuguese. Rudo (Stage 4) scanning there lands
 on his normal home; the scan on the pupil login still signs him in with its
-usual welcome; and his typed sign-in still shows its message. 153 checks.
+usual welcome; and his typed sign-in still shows its message. 155 checks.
 
 ## Classes (forms)
 
@@ -2043,8 +2098,8 @@ then a teacher's dashboard and a parent's portal — checking at each step that
 the interface changed and the teacher's own words did not. It then walks
 fifteen more screens (the Kids studio among them), checking each says the Portuguese and not the English,
 and follows one server refusal, one form complaint and one marked answer the
-whole way. It also walks the three On Point Kids screens as an ECD A child, and
-the Kids sign-in as nobody. 94 checks.
+whole way. It also walks the On Point Kids screens as an ECD A child (the
+counting game among them), and the Kids sign-in as nobody. 98 checks.
 
 The walk is grouped by **who is signed in**, and signs in again before each
 group. The three portals share one browser, and `setSessionRole()` gives a

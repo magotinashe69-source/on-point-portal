@@ -1408,6 +1408,7 @@ export class DatabaseStorage implements IStorage {
         form: details.form,
         subject: details.subject,
         language: details.language,
+        kind: details.kind,
         title: details.title,
         instruction: details.instruction,
         rounds: details.rounds,

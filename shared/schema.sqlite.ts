@@ -9,6 +9,7 @@
 
 import { sqliteTable, text, integer, real } from "drizzle-orm/sqlite-core";
 import type { SlotProgress } from "./game-plays";
+import type { KidsActivityRoundJson } from "./schema";
 
 // Small helper: a "created/updated at" timestamp that defaults to "now".
 // In SQLite we store timestamps as numbers, and Drizzle converts them
@@ -386,9 +387,10 @@ export const kidsActivities = sqliteTable("kids_activities", {
   form: text("form").notNull(),
   subject: text("subject").notNull(),
   language: text("language").notNull(),
+  kind: text("kind"),
   title: text("title").notNull(),
   instruction: text("instruction").notNull(),
-  rounds: text("rounds", { mode: "json" }).$type<Array<{ cards: Array<{ picture: string; word: string; choices: string[]; answer: string }> }>>().notNull(),
+  rounds: text("rounds", { mode: "json" }).$type<KidsActivityRoundJson[]>().notNull(),
   createdById: integer("created_by_id").notNull(),
   createdAt: timestamp("created_at").notNull().$defaultFn(() => new Date()),
   updatedAt: timestamp("updated_at").notNull().$defaultFn(() => new Date()),
@@ -705,6 +707,7 @@ CREATE TABLE IF NOT EXISTS kids_activities (
   form TEXT NOT NULL,
   subject TEXT NOT NULL,
   language TEXT NOT NULL,
+  kind TEXT,
   title TEXT NOT NULL,
   instruction TEXT NOT NULL,
   rounds TEXT NOT NULL,
