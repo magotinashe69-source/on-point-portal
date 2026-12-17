@@ -27,6 +27,8 @@
     "check:kids-count": "tsx script/check-kids-count.ts",
     "check:kids-match": "tsx script/check-kids-match.ts",
     "check:kids-trace": "tsx script/check-kids-trace.ts",
+    "check:tutor": "tsx script/check-tutor.ts",
+    "tutor:try": "tsx script/tutor-try.ts",
     "check:lesson-notes": "tsx script/check-lesson-notes.ts",
     "backfill:feedback": "tsx script/backfill-feedback.ts",
     "backup:db": "tsx script/backup-db.ts",
@@ -36,6 +38,7 @@
     "db:push": "tsx script/drop-retired-columns.ts && drizzle-kit push"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
     "@hookform/resolvers": "^3.10.0",
     "@jridgewell/trace-mapping": "^0.3.25",
     "@libsql/client": "^0.17.3",

@@ -1614,6 +1614,91 @@ write) changes neither the notes nor the lesson — both writes keep the class
 check inside the UPDATE, not only before it. Between 23:30 and midnight school
 time the run FAILS saying so.
 
+## "Explain this" — the AI homework helper (Stage 3 and up)
+
+On the results page of MARKED homework, under each question that did not get
+full marks, a learner in Stage 3-6 or Form 1-2 can tap **Explain this**. The AI
+answers with a short, kind explanation, one everyday example, one practice
+question (its answer behind **Show the answer**) and a line of encouragement.
+On a paper the computer marks, **Try the homework again** opens the existing
+retry. If the AI is slow or fails, a kind sentence ("The homework helper is
+busy right now…"), and nothing else on the page changes.
+
+- `shared/tutor.ts` — the rules and **the exact instruction text**
+  (`tutorInstruction()`, `tutorRequest()`): read it to see how it teaches. The
+  model (`claude-haiku-5-5`, low effort), the limits, the classes, and
+  `scrubPersonalDetails()`. Pure.
+- `server/tutor.ts` — **the only file that reads `ANTHROPIC_API_KEY`**. Calls
+  Claude through Anthropic's own library (`@anthropic-ai/sdk`, the one new
+  dependency), with the reply forced into the five parts. 12 seconds a try,
+  one retry; the page gives up at 30.
+- `GET /api/tutor/status`, `POST /api/tutor/explain` in `server/routes.ts`.
+- `client/src/components/ExplainThis.tsx` — the button and the panel.
+- Table `tutor_explanations` (both schema files, created at start-up).
+
+**The key.** Set it in `.env` (ignored by git) or Render's Environment
+settings. Unset, the helper is off and the button does not appear. It is passed
+to the library explicitly, and the library's other ways of finding a sign-in
+are turned off. A failure answers the browser with a code, never the error;
+the log names only the kind of failure. The page could not read the key
+anyway: Vite only hands the browser settings named `VITE_...`.
+
+**What the AI is sent**, and nothing more: the class level (for its age), the
+subject, the topic, the question and its choices, the child's typed answer,
+the right answer (or the teacher's model answer) and the marks. Never a name,
+a pupil number, a teacher or a photo, and no `metadata`. The browser sends
+only which work, which question and the screen's language: the question and
+the answer are read from the database, so it cannot be turned into an open
+chat. The child's own name (each part, whole words, any capitals) and any email
+address are replaced by `[name]` / `[email]` everywhere in what is sent, in
+case they were typed into an answer. Typed text cannot close the
+`<question>` / `<child_answer>` tags: pointed brackets are sent as `&lt;` and
+`&gt;`.
+
+**Who:** a pupil in Stage 3 and up, read fresh from their own row; Kids
+classes and teachers get 403; parents are stopped by the parent gate; another
+pupil's work is 404; unmarked work is refused (`tutorNotMarkedYet`), because
+before marking, explaining the question is doing the homework.
+
+**Cost.** 10 explanations per learner per school day (CAT, `streakToday()`),
+and 300 a day for the whole school (`TUTOR_SCHOOL_DAILY_LIMIT` changes it).
+Asking about the same answer again shows the saved reply, free. A request is
+written down FIRST and counted SECOND, counting only the rows up to its own,
+so five taps at once cannot pass the limit; one over the limit is taken back,
+and a failed one is marked `failed` and does not count. The table holds a
+fingerprint of the answer (`answer_key`), never the answer or a name; the
+rows go with the pupil.
+
+### Proving it — `npm run check:tutor`
+
+**Stop `npm run dev` first** (it refuses to run otherwise): it starts its own
+server on port 5097 with a made-up key, talking to a **pretend Claude** the
+script runs on port 5096, which writes down every request. Nothing reaches
+Anthropic. Without a server: the instruction text, typed text cannot close the
+tags, a name and an email are scrubbed ("banana" is not), the classes, and the
+source (no page or shared file names an Anthropic setting; only
+`server/tutor.ts` reads the key). Over HTTP, made up: teacher Chipo (Stage 4),
+pupils Chiedza Mukanya (Stage 4), Tatenda (Form 1) and Amara (ECD A). Signed
+out 401, Amara and Chipo 403, Chiedza's work for Tatenda 404. Chiedza typed
+her full name and an email into an answer and her name is in a question:
+**none of her names, her pupil number, the email or the teacher's name is in
+anything the AI received**, headers included, while the subject, topic,
+question, answer, right answer and marks are; the instruction is exactly
+`tutorInstruction()`; Haiku, low effort, no other field. Text sent by the
+browser is ignored. The same answer again is free. A written answer is refused
+until marked, then sent with the model answer and "2 out of 5". A failing,
+garbled, refusing and slow AI each give the kind message and count nothing.
+Tatenda: 8, then five at once (exactly two work), the 11th refused, the AI asked
+exactly ten times. The school limit. In a real browser: no button under the
+right answer, the explanation, Show the answer, a failure and Try again, Try
+the homework again, Portuguese. **The key is in none of the replies, the
+server's log or the page and its scripts.** It fails when the class check,
+the daily limit or the name scrubbing is removed. 78 checks.
+
+`npm run tutor:try` asks the REAL AI once, with a made-up question (Stage 4
+fractions; `--pt`, `--form1`), using the key in `.env`, and prints the reply.
+It costs a fraction of a cent.
+
 ## On Point Kids (ECD A, ECD B, Stage 1, Stage 2)
 
 A bright, playful area for the youngest learners, many of whom cannot read yet:

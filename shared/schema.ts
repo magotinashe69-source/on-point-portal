@@ -760,6 +760,26 @@ export const kidsStars = pgTable("kids_stars", {
 
 export const insertKidsStarsSchema = createInsertSchema(kidsStars).omit({ id: true, earnedAt: true });
 export type KidsStarsRow = typeof kidsStars.$inferSelect;
+
+// "Explain this", the AI tutor: one row each time a learner asks for an
+// explanation. The rows are how the daily limit is counted (shared/tutor.ts),
+// and a reply that worked is kept so asking again about the same answer is
+// free. No names and no answers are stored: `answer_key` is a fingerprint of
+// the answer, only good for spotting the same answer again.
+// `status` is "pending" while the AI is asked, then "ok" or "failed". A
+// failed try does not count against the limit.
+export const tutorExplanations = pgTable("tutor_explanations", {
+  id: serial("id").primaryKey(),
+  studentId: integer("student_id").notNull().references(() => students.id),
+  catDay: text("cat_day").notNull(),
+  submissionId: integer("submission_id").notNull(),
+  questionId: text("question_id").notNull(),
+  answerKey: text("answer_key").notNull(),
+  status: text("status").notNull(),
+  reply: text("reply"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+export type TutorExplanationRow = typeof tutorExplanations.$inferSelect;
 export type InsertKidsStars = z.infer<typeof insertKidsStarsSchema>;
 
 // On Point Kids: an activity a teacher made in the Kids studio, for one class.

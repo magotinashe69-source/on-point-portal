@@ -159,6 +159,16 @@ export const SERVER_TEXT = {
 
   // --- On Point Kids ---
   kidsPupilsOnly: "On Point Kids is for pupils in ECD A, ECD B, Stage 1 and Stage 2.",
+
+  // --- "Explain this", the AI tutor ---
+  tutorPupilsOnly: "Explain this is for pupils, on their own homework.",
+  tutorNotForYourClass: "Explain this is for pupils in Stage 3 and up.",
+  tutorNotSetUp: "The homework helper is not switched on yet.",
+  tutorWorkNotFound: "That homework question was not found.",
+  tutorNotMarkedYet: "This homework has not been marked yet. Explain this opens once it has.",
+  tutorDailyLimit: "You have used all your explanations for today. You can ask again tomorrow.",
+  tutorSchoolLimit: "The homework helper has helped a lot of pupils today. Try again tomorrow.",
+  tutorUnavailable: "The homework helper is busy right now. Read your teacher's feedback and try again a little later.",
   kidsUnknownSet: "That activity was not found.",
   kidsImpossibleStars: "That is not a number of stars this activity can give.",
   kidsFinishNotYours: "That finished activity belongs to another pupil.",

@@ -995,6 +995,24 @@ export const en = {
     attachmentAlt: (n: number) => `Your attachment ${n}`,
   },
 
+  // "Explain this", the AI homework helper on a marked question.
+  tutor: {
+    explain: "Explain this",
+    heading: "The homework helper",
+    thinking: "The helper is thinking…",
+    example: "An example",
+    practice: "Try this one",
+    showAnswer: "Show the answer",
+    hideAnswer: "Hide the answer",
+    answer: "Answer:",
+    tryHomeworkAgain: "Try the homework again",
+    tryAgain: "Try again",
+    close: "Close",
+    left: (n: number) => (n === 1 ? "You can ask for 1 more explanation today." : `You can ask for ${n} more explanations today.`),
+    noneLeft: "No explanations left today. You can ask again tomorrow.",
+    aiNote: "Written by an AI helper. If something does not look right, ask your teacher.",
+  },
+
   /** The parent's own screens, beyond the dashboard. */
   parentWork: {
     mark: "Mark",

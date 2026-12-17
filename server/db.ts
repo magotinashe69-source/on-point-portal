@@ -150,6 +150,20 @@ CREATE TABLE IF NOT EXISTS kids_stars (
   earned_at TIMESTAMP NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS kids_stars_by_pupil ON kids_stars (student_id);
+-- "Explain this", the AI tutor: one row per explanation asked for, counted for
+-- the daily limit. Must match shared/schema.ts.
+CREATE TABLE IF NOT EXISTS tutor_explanations (
+  id SERIAL PRIMARY KEY,
+  student_id INTEGER NOT NULL,
+  cat_day TEXT NOT NULL,
+  submission_id INTEGER NOT NULL,
+  question_id TEXT NOT NULL,
+  answer_key TEXT NOT NULL,
+  status TEXT NOT NULL,
+  reply TEXT,
+  created_at TIMESTAMP NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS tutor_explanations_by_day ON tutor_explanations (cat_day, student_id);
 -- On Point Kids: activities a teacher made in the Kids studio. Must match
 -- shared/schema.ts.
 CREATE TABLE IF NOT EXISTS kids_activities (
@@ -505,4 +519,5 @@ export const {
   onlineLessons,
   kidsStars,
   kidsActivities,
+  tutorExplanations,
 } = (usePostgres ? pgSchema : sqliteSchema) as typeof pgSchema;

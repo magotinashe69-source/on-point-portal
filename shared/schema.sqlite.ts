@@ -381,6 +381,19 @@ export const kidsStars = sqliteTable("kids_stars", {
   earnedAt: timestamp("earned_at").notNull().$defaultFn(() => new Date()),
 });
 
+// The AI tutor's explanations. See the PostgreSQL version in schema.ts.
+export const tutorExplanations = sqliteTable("tutor_explanations", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  studentId: integer("student_id").notNull().references(() => students.id),
+  catDay: text("cat_day").notNull(),
+  submissionId: integer("submission_id").notNull(),
+  questionId: text("question_id").notNull(),
+  answerKey: text("answer_key").notNull(),
+  status: text("status").notNull(),
+  reply: text("reply"),
+  createdAt: timestamp("created_at").notNull().$defaultFn(() => new Date()),
+});
+
 // Activities a teacher made in the Kids studio. See the PostgreSQL version in schema.ts.
 export const kidsActivities = sqliteTable("kids_activities", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -702,6 +715,18 @@ CREATE TABLE IF NOT EXISTS kids_stars (
   earned_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS kids_stars_by_pupil ON kids_stars (student_id);
+CREATE TABLE IF NOT EXISTS tutor_explanations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  student_id INTEGER NOT NULL,
+  cat_day TEXT NOT NULL,
+  submission_id INTEGER NOT NULL,
+  question_id TEXT NOT NULL,
+  answer_key TEXT NOT NULL,
+  status TEXT NOT NULL,
+  reply TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tutor_explanations_by_day ON tutor_explanations (cat_day, student_id);
 CREATE TABLE IF NOT EXISTS kids_activities (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   form TEXT NOT NULL,

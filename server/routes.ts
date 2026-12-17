@@ -38,6 +38,9 @@ import { buildClassReportCards, boundaries as reportBoundaries, termKeyFor } fro
 import { validateBoundaries, sortBoundaries, type GradeBoundary } from "@shared/report-card";
 // Offline hand-in: deciding what time a piece of work was really finished.
 import { resolveCompletedAt } from "@shared/offline";
+import { answerAsWords, isTutorForm, scrubPersonalDetails, TUTOR_DAILY_LIMIT, type TutorQuestion } from "@shared/tutor";
+import { subjectLabel } from "@shared/weekly-report";
+import { answerFingerprint, explainWithLimits, explanationsLeft, tutorSwitchedOn } from "./tutor";
 import {
   validateBankQuestion, isDifficulty, isBankType,
   type BankType, type Difficulty,
@@ -4166,6 +4169,116 @@ export async function registerRoutes(
   //   * The meeting link is sent only once the lesson is open (10 minutes
   //     before the start). Before that the pupil gets the start time only.
   //   * "Now" is the server's clock, never the phone's.
+  // ─── "Explain this", the AI tutor ─────────────────────────────────────────
+  //
+  // For pupils in Stage 3 and up, on their own MARKED homework. The rules and
+  // the instruction text are in shared/tutor.ts; the API key and the limits in
+  // server/tutor.ts. The browser says only which piece of work, which question
+  // and which language: the question and the child's answer are read from the
+  // database, so this cannot be used as an open chat by sending other text.
+
+  /** The signed-in pupil, if the tutor is for them. Otherwise answers for us. */
+  async function tutorPupil(req: Request, res: Response): Promise<Student | null> {
+    if (!(await requireTeacherOrStudent(req, res))) return null;
+    const studentId = req.session.studentId;
+    const student = typeof studentId === "number" ? await storage.getStudent(studentId) : undefined;
+    if (!student) {
+      res.status(403).json({ success: false, ...say("tutorPupilsOnly") });
+      return null;
+    }
+    if (!isTutorForm(student.form)) {
+      res.status(403).json({ success: false, ...say("tutorNotForYourClass") });
+      return null;
+    }
+    return student;
+  }
+
+  /** Is the tutor on, and how many explanations are left today. */
+  app.get("/api/tutor/status", async (req, res) => {
+    try {
+      // Checks the login first, through requireTeacherOrStudent( inside tutorPupil.
+      const student = await tutorPupil(req, res);
+      if (!student) return;
+      res.json({ success: true, available: tutorSwitchedOn(), left: await explanationsLeft(student.id), limit: TUTOR_DAILY_LIMIT });
+    } catch (error) {
+      console.error("Tutor status error:", error);
+      res.status(500).json({ success: false, ...say("serverError") });
+    }
+  });
+
+  const tutorAskSchema = z.object({
+    submissionId: z.number().int().positive(),
+    questionId: z.string().min(1).max(100),
+    language: z.enum(["en", "pt"]).default("en"),
+  });
+
+  app.post("/api/tutor/explain", async (req, res) => {
+    try {
+      // Checks the login first, through requireTeacherOrStudent( inside tutorPupil.
+      const student = await tutorPupil(req, res);
+      if (!student) return;
+      if (!tutorSwitchedOn()) {
+        return res.status(503).json({ success: false, ...say("tutorNotSetUp") });
+      }
+      const asked = tutorAskSchema.safeParse(req.body);
+      if (!asked.success) {
+        return res.status(400).json({ success: false, ...say("tutorWorkNotFound") });
+      }
+      const { submissionId, questionId, language } = asked.data;
+
+      // Their OWN work only. Anybody else's is answered as if it did not exist.
+      const submission = await storage.getSubmission(submissionId);
+      if (!submission || submission.studentId !== student.id) {
+        return res.status(404).json({ success: false, ...say("tutorWorkNotFound") });
+      }
+      const assignment = await storage.getAssignment(submission.assignmentId);
+      const question = assignment?.questions?.find((q) => q.id === questionId);
+      if (!assignment || !question) {
+        return res.status(404).json({ success: false, ...say("tutorWorkNotFound") });
+      }
+      // Only once marked: before that, explaining the question is doing the homework.
+      const mark = await storage.getMark(submissionId);
+      if (!mark) {
+        return res.status(400).json({ success: false, ...say("tutorNotMarkedYet") });
+      }
+
+      // What goes to the AI. The child's own name is taken out of every piece
+      // of text, in case it was written into an answer (or a question).
+      const clean = (text: string) => scrubPersonalDetails(text, student.fullName);
+      const answer = submission.answers.find((a) => a.questionId === questionId);
+      const childAnswer = clean(answerAsWords(question.type, question.options, answer?.answerText ?? ""));
+      const questionMark = mark.questionMarks.find((qm) => qm.questionId === questionId);
+      const rightKey = isAutoMarkable(question) ? markAnswer(question as any, "").correctAnswerDisplay : "";
+      const model = question.modelAnswer?.trim() ?? "";
+      const tutorQuestion: TutorQuestion = {
+        form: student.form,
+        language,
+        subject: subjectLabel(assignment.subject),
+        topic: (question as { topic?: string }).topic?.trim() || assignment.topic || null,
+        questionText: clean(question.questionText),
+        choices: (question.type === "multiple_choice" ? question.options ?? [] : []).map(clean),
+        childAnswer,
+        rightAnswer: rightKey ? { kind: "key", text: clean(rightKey) } : model ? { kind: "model", text: clean(model) } : null,
+        score: questionMark ? questionMark.score : null,
+        maxScore: questionMark?.maxScore ?? question.maxScore,
+      };
+
+      const outcome = await explainWithLimits({
+        studentId: student.id, submissionId, questionId,
+        answerKey: answerFingerprint(language, childAnswer),
+        question: tutorQuestion,
+      });
+      if (!outcome.ok) {
+        const status = outcome.code === "tutorUnavailable" ? 503 : 429;
+        return res.status(status).json({ success: false, ...say(outcome.code), left: outcome.left });
+      }
+      res.json({ success: true, explanation: outcome.reply, fromEarlier: outcome.fromEarlier, left: outcome.left });
+    } catch (error) {
+      console.error("Tutor error:", (error as Error)?.name);
+      res.status(500).json({ success: false, ...say("serverError") });
+    }
+  });
+
   // ─── On Point Kids: stars ─────────────────────────────────────────────────
   //
   // For the youngest pupils only (ECD A to Stage 2). The class is read from the

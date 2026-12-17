@@ -1,4 +1,4 @@
-import { eq, and, inArray, or, isNull, desc, gte, lte, sql } from "drizzle-orm";
+import { eq, and, inArray, or, isNull, desc, gte, lte, ne, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { hashPassword } from "./passwords";
 
@@ -14,7 +14,7 @@ export function normaliseName(name: string): string {
 // the right database (SQLite or PostgreSQL) at runtime.
 import {
   db,
-  teachers, students, parents, assignments, submissions, marks, resources, announcements, lessons, exportLogs, studentRewards, studentXp, studentStreaks, dreamWorld, penaltyBest, gamePlays, blasterBest, questionBank, certificates, reportSettings, reportComments, onlineLessons, kidsStars, kidsActivities,
+  teachers, students, parents, assignments, submissions, marks, resources, announcements, lessons, exportLogs, studentRewards, studentXp, studentStreaks, dreamWorld, penaltyBest, gamePlays, blasterBest, questionBank, certificates, reportSettings, reportComments, onlineLessons, kidsStars, kidsActivities, tutorExplanations,
 } from "./db";
 // The TypeScript types are the same for both databases, so they come from the shared schema.
 import {
@@ -36,7 +36,7 @@ import {
   type PenaltyBest, type InsertPenaltyBest,
   type GamePlays, type InsertGamePlays,
   type BlasterBest, type InsertBlasterBest,
-  type KidsStarsRow, type InsertKidsStars, type KidsActivityRow,
+  type KidsStarsRow, type InsertKidsStars, type KidsActivityRow, type TutorExplanationRow,
   type QuestionBankRow,
   type CertificateRow, type InsertCertificateRow,
   type ReportSettingsRow, type ReportCommentRow, type InsertReportCommentRow,
@@ -219,6 +219,22 @@ export interface IStorage {
   getBlasterBest(studentId: number): Promise<BlasterBest | undefined>;
   createBlasterBest(row: InsertBlasterBest): Promise<BlasterBest>;
   updateBlasterBest(studentId: number, data: Partial<InsertBlasterBest>): Promise<BlasterBest>;
+
+  // "Explain this", the AI tutor (shared/tutor.ts, server/tutor.ts).
+  /** A reply that already worked for this pupil, question and answer, if there is one. */
+  findTutorReply(studentId: number, submissionId: number, questionId: string, answerKey: string): Promise<TutorExplanationRow | undefined>;
+  /** Write down a new request as "pending", before the AI is asked. */
+  startTutorRequest(row: { studentId: number; catDay: string; submissionId: number; questionId: string; answerKey: string }): Promise<TutorExplanationRow>;
+  /**
+   * How many requests on this day, up to and including row `upToId`, still
+   * count (not failed): for one pupil, or for the whole school when
+   * `studentId` is null. Counting only up to a row is what lets two requests
+   * arriving together agree on which of them came first.
+   */
+  countTutorRequests(catDay: string, studentId: number | null, upToId?: number): Promise<number>;
+  finishTutorRequest(id: number, status: "ok" | "failed", reply: string | null): Promise<void>;
+  /** Take back a request that was over the limit, so it never counts. */
+  deleteTutorRequest(id: number): Promise<void>;
 
   // On Point Kids. Every finished set, for one child.
   getKidsStars(studentId: number): Promise<KidsStarsRow[]>;
@@ -422,6 +438,7 @@ export class DatabaseStorage implements IStorage {
     await db.delete(gamePlays).where(eq(gamePlays.studentId, id));
     await db.delete(dreamWorld).where(eq(dreamWorld.studentId, id));
     await db.delete(kidsStars).where(eq(kidsStars.studentId, id));
+    await db.delete(tutorExplanations).where(eq(tutorExplanations.studentId, id));
 
     await db.delete(students).where(eq(students.id, id));
   }
@@ -1351,6 +1368,38 @@ export class DatabaseStorage implements IStorage {
       .where(eq(blasterBest.studentId, studentId))
       .returning();
     return updated;
+  }
+
+  async findTutorReply(studentId: number, submissionId: number, questionId: string, answerKey: string): Promise<TutorExplanationRow | undefined> {
+    const [row] = await db.select().from(tutorExplanations).where(and(
+      eq(tutorExplanations.studentId, studentId),
+      eq(tutorExplanations.submissionId, submissionId),
+      eq(tutorExplanations.questionId, questionId),
+      eq(tutorExplanations.answerKey, answerKey),
+      eq(tutorExplanations.status, "ok"),
+    )).orderBy(desc(tutorExplanations.id)).limit(1);
+    return row;
+  }
+
+  async startTutorRequest(row: { studentId: number; catDay: string; submissionId: number; questionId: string; answerKey: string }): Promise<TutorExplanationRow> {
+    const [created] = await db.insert(tutorExplanations).values({ ...row, status: "pending", reply: null }).returning();
+    return created;
+  }
+
+  async countTutorRequests(catDay: string, studentId: number | null, upToId?: number): Promise<number> {
+    const conditions = [eq(tutorExplanations.catDay, catDay), ne(tutorExplanations.status, "failed")];
+    if (studentId !== null) conditions.push(eq(tutorExplanations.studentId, studentId));
+    if (upToId !== undefined) conditions.push(lte(tutorExplanations.id, upToId));
+    const [{ count }] = await db.select({ count: sql<number>`count(*)` }).from(tutorExplanations).where(and(...conditions));
+    return Number(count);
+  }
+
+  async finishTutorRequest(id: number, status: "ok" | "failed", reply: string | null): Promise<void> {
+    await db.update(tutorExplanations).set({ status, reply }).where(eq(tutorExplanations.id, id));
+  }
+
+  async deleteTutorRequest(id: number): Promise<void> {
+    await db.delete(tutorExplanations).where(eq(tutorExplanations.id, id));
   }
 
   async getKidsStars(studentId: number): Promise<KidsStarsRow[]> {

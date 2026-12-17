@@ -17,6 +17,8 @@ import type { Submission, Assignment, Mark } from "@shared/schema";
 import { XpRewardBadge } from "@/components/XpRewardBadge";
 import { takePendingXp } from "@/lib/xp-handoff";
 import { ResourcePayout } from "@/components/ResourcePayout";
+import { ExplainThis, type TutorStatus } from "@/components/ExplainThis";
+import { isTutorForm } from "@shared/tutor";
 import { takePendingResources } from "@/lib/dream-handoff";
 import logoPath from "@assets/logo.webp";
 
@@ -56,6 +58,14 @@ export default function ViewResults() {
   const { data: mark } = useQuery<Mark & { modelAnswers?: Record<string, string> }>({
     queryKey: ["/api/marks", id],
     enabled: !!submission && submission.status === "MARKED",
+  });
+
+  // "Explain this", the AI homework helper: for Stage 3 and up, once the work
+  // is marked. The server decides who may use it; the class here only saves
+  // asking when the answer is sure to be no.
+  const { data: tutorStatus } = useQuery<TutorStatus>({
+    queryKey: ["/api/tutor/status"],
+    enabled: !!student && isTutorForm(student.form) && submission?.status === "MARKED",
   });
 
   if (!student) return null;
@@ -274,6 +284,17 @@ export default function ViewResults() {
                           <p className="text-sm font-medium mb-1">{t.results.feedback}</p>
                           <p className="text-sm">{markFeedback(t, questionMark)}</p>
                         </div>
+                      )}
+
+                      {/* Most useful where the answer was not fully right. */}
+                      {questionMark && !isCorrect && tutorStatus?.available && (
+                        <ExplainThis
+                          submissionId={submission.id}
+                          questionId={question.id}
+                          index={index}
+                          status={tutorStatus}
+                          retryHref={assignment.questions && isFullyAutoMarked(assignment.questions) ? `/student/submit/${assignment.id}` : null}
+                        />
                       )}
                     </CardContent>
                   </Card>
