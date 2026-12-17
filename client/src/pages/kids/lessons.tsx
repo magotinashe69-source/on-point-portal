@@ -6,7 +6,7 @@
 import { Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { Star } from "lucide-react";
-import { KIDS_SETS, maxStars, picturePath, setPicture, type KidsSet } from "@shared/kids-activities";
+import { KIDS_SETS, maxStars, picturePath, setTile, type KidsSet } from "@shared/kids-activities";
 import { useLanguage, useT } from "@/lib/i18n";
 import { KidsShell, useKidsStars } from "@/components/kids/KidsShell";
 
@@ -30,11 +30,16 @@ export default function KidsLessons() {
         {sets.map((set) => {
           const best = stars?.bySet[set.id] ?? 0;
           const most = maxStars(set);
+          // A tracing activity has no picture: its tile shows its first letter, big.
+          const tile = setTile(set);
           return (
             <Link key={set.id} href={`/kids/play/${set.id}`}
               className="rounded-3xl bg-white p-4 shadow-md flex flex-col items-center gap-2 active:scale-95"
               data-testid={`kids-set-${set.id}`}>
-              <img src={picturePath(setPicture(set))} alt="" className="h-24 w-24" />
+              {"picture" in tile
+                ? <img src={picturePath(tile.picture)} alt="" className="h-24 w-24" />
+                : <span className="flex h-24 w-24 items-center justify-center text-7xl font-extrabold text-violet-500"
+                    aria-hidden="true" data-testid={`kids-set-letter-${set.id}`}>{tile.character}</span>}
               <span className="text-xl font-extrabold text-center">{set.title[lang]}</span>
               <span className="flex" aria-label={t.kids.starsOutOf(best, most)} data-testid={`kids-set-stars-${set.id}`} data-stars={best}>
                 {Array.from({ length: most }, (_, i) => (

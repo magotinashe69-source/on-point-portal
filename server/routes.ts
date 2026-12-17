@@ -4300,6 +4300,9 @@ export async function registerRoutes(
     if (row.kind === "match") {
       return { ...base, kind: "match", rounds: row.rounds as Extract<StudioActivityDetails, { kind: "match" }>["rounds"] };
     }
+    if (row.kind === "trace") {
+      return { ...base, kind: "trace", rounds: row.rounds as Extract<StudioActivityDetails, { kind: "trace" }>["rounds"] };
+    }
     // NULL is an activity saved before counting existed: Look and say.
     if (row.kind === null || row.kind === "firstLetter") {
       return { ...base, kind: "firstLetter", rounds: row.rounds as Extract<StudioActivityDetails, { kind: "firstLetter" }>["rounds"] };

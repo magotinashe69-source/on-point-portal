@@ -153,6 +153,15 @@ export class Page {
     return this.connection.send(method, params, this.sessionId);
   }
 
+  /**
+   * Send one DevTools command to this tab as it is, for what the helpers below
+   * do not cover: Chrome's own mouse and touch input (Input.*) and the screen
+   * size (Emulation.*). check:kids-trace draws with them.
+   */
+  command(method: string, params: Params = {}): Promise<any> {
+    return this.send(method, params);
+  }
+
   async start(): Promise<void> {
     await this.send("Page.enable");
     await this.send("Runtime.enable");

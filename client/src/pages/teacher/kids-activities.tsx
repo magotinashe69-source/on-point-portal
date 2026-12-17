@@ -1,5 +1,5 @@
 // The Kids studio: a teacher makes an activity for one of their Kids classes
-// (ECD A, ECD B, Stage 1, Stage 2) by filling in a form. No coding. Three kinds:
+// (ECD A, ECD B, Stage 1, Stage 2) by filling in a form. No coding. Four kinds:
 //
 //   * Look and say: each round, four pictures from the built-in library. Each
 //     comes with its word, three letters and the right one already filled in
@@ -8,6 +8,8 @@
 //     buttons and the question, filled in too (StudioCountRound).
 //   * Match the pairs: each round, three pictures, each with its word filled
 //     in, which the children join up (StudioMatchRound).
+//   * Trace the letter: each round, one letter or number to trace; its
+//     instruction is made from it (StudioTraceRound).
 //
 // Every part can be changed. Preview plays it with the very screen the
 // children use.
@@ -36,6 +38,8 @@ import { LookAndSay } from "@/components/kids/LookAndSay";
 import { CountObjects } from "@/components/kids/CountObjects";
 import { MatchPairs } from "@/components/kids/MatchPairs";
 import { StudioMatchRound, type DraftMatchRound } from "@/components/kids/StudioMatchRound";
+import { TraceLetter } from "@/components/kids/TraceLetter";
+import { StudioTraceRound } from "@/components/kids/StudioTraceRound";
 import { StudioCountRound, numberBoxes, type DraftCountRound } from "@/components/kids/StudioCountRound";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/lib/auth";
@@ -44,7 +48,7 @@ import { serverMessage, SUBJECT_CODES, subjectName, useLanguage, useT, type Tran
 import {
   CARDS_PER_ROUND, COUNT_INSTRUCTION, FIRST_LETTER_INSTRUCTION, KIDS_PICTURES, MATCH_INSTRUCTION, MAX_STUDIO_ROUNDS,
   PAIRS_PER_ROUND, checkStudioActivity, countQuestion, picturePath, pictureWord, studioActivityToSet, suggestedCard,
-  suggestedMatchPair, type StudioMatchPair,
+  suggestedMatchPair, TRACE_INSTRUCTION, type StudioMatchPair, type TraceCharacter,
   type KidsKind, type KidsLanguage, type KidsPicture, type StudioActivityDetails, type StudioCard,
   type StudioCountRound as SavedCountRound, type StudioProblem,
 } from "@shared/kids-activities";
@@ -68,14 +72,16 @@ const INSTRUCTIONS: Record<KidsKind, Record<KidsLanguage, string>> = {
   firstLetter: FIRST_LETTER_INSTRUCTION,
   count: COUNT_INSTRUCTION,
   match: MATCH_INSTRUCTION,
+  trace: TRACE_INSTRUCTION,
 };
 
 /**
  * The form as it is being filled in. `rounds` are Look and say rounds (a card
  * is null until its picture is chosen); `countRounds` are Count the objects
  * rounds (null until the picture is chosen); `matchRounds` are Match the pairs
- * rounds (a pair is null until its picture is chosen). Only the chosen kind's
- * are sent.
+ * rounds (a pair is null until its picture is chosen); `traceRounds` are
+ * Trace the letter rounds (null until a letter is chosen). Only the chosen
+ * kind's are sent.
  */
 interface Draft {
   kind: KidsKind;
@@ -87,6 +93,7 @@ interface Draft {
   rounds: { cards: (StudioCard | null)[] }[];
   countRounds: (DraftCountRound | null)[];
   matchRounds: DraftMatchRound[];
+  traceRounds: (TraceCharacter | null)[];
 }
 
 function emptyMatchRound(): DraftMatchRound {
@@ -104,12 +111,16 @@ function emptyDraft(language: KidsLanguage, kind: KidsKind = "firstLetter"): Dra
     rounds: [emptyRound()],
     countRounds: [null],
     matchRounds: [emptyMatchRound()],
+    traceRounds: [null],
   };
 }
 
 /** What is sent: an unchosen card or round as an empty one, and empty boxes left out. */
 function toSend(draft: Draft): unknown {
-  const { rounds, countRounds, matchRounds, ...rest } = draft;
+  const { rounds, countRounds, matchRounds, traceRounds, ...rest } = draft;
+  if (draft.kind === "trace") {
+    return { ...rest, rounds: traceRounds.map((character) => ({ character: character ?? "" })) };
+  }
   if (draft.kind === "match") {
     return { ...rest, rounds: matchRounds.map((round) => ({ pairs: round.map((pair) => pair ?? {}) })) };
   }
@@ -135,12 +146,23 @@ function draftFrom(row: KidsActivityRow): Draft {
   const base = {
     form: row.form, subject: row.subject, language, title: row.title, instruction: row.instruction,
   };
+  if (row.kind === "trace") {
+    return {
+      ...base,
+      kind: "trace",
+      rounds: [emptyRound()],
+      countRounds: [null],
+      matchRounds: [emptyMatchRound()],
+      traceRounds: (row.rounds as { character: TraceCharacter }[]).map((round) => round.character),
+    };
+  }
   if (row.kind === "match") {
     return {
       ...base,
       kind: "match",
       rounds: [emptyRound()],
       countRounds: [null],
+      traceRounds: [null],
       matchRounds: (row.rounds as { pairs: StudioMatchPair[] }[]).map((round) => round.pairs.map((pair) => ({ ...pair }))),
     };
   }
@@ -150,6 +172,7 @@ function draftFrom(row: KidsActivityRow): Draft {
       kind: "count",
       rounds: [emptyRound()],
       matchRounds: [emptyMatchRound()],
+      traceRounds: [null],
       countRounds: (row.rounds as SavedCountRound[]).map((round) => ({
         ...round,
         // Three number boxes, as a new round has, so there is room to add one back.
@@ -162,11 +185,17 @@ function draftFrom(row: KidsActivityRow): Draft {
     kind: "firstLetter",
     countRounds: [null],
     matchRounds: [emptyMatchRound()],
+    traceRounds: [null],
     rounds: (row.rounds as { cards: StudioCard[] }[]).map((round) => ({
       // Three letter boxes, as a new card has, so there is room to add one back.
       cards: round.cards.map((card) => ({ ...card, choices: [...card.choices, "", ""].slice(0, Math.max(3, card.choices.length)) })),
     })),
   };
+}
+
+/** The letter on a saved tracing activity's line in the list. */
+function firstCharacterOf(row: KidsActivityRow): string | undefined {
+  return row.kind === "trace" ? (row.rounds[0] as { character?: string } | undefined)?.character : undefined;
 }
 
 /** The picture on a saved activity's line in the list. */
@@ -457,8 +486,8 @@ export default function TeacherKidsActivities() {
 
                 <div className="space-y-1.5">
                   <Label>{t.kidsStudio.kindLabel}</Label>
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    {(["firstLetter", "count", "match"] as const).map((kind) => (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {(["firstLetter", "count", "match", "trace"] as const).map((kind) => (
                       <Button key={kind} type="button" className="h-11 flex-1"
                         variant={draft.kind === kind ? "default" : "outline"}
                         aria-pressed={draft.kind === kind}
@@ -537,6 +566,23 @@ export default function TeacherKidsActivities() {
                   </section>
                 ))}
 
+                {draft.kind === "trace" && draft.traceRounds.map((character, r) => (
+                  <section key={r} className="space-y-2 rounded-lg border p-3" data-testid={`studio-round-${r}`}>
+                    <div className="flex items-center justify-between">
+                      <h3 className="font-semibold">{t.kidsStudio.round(r + 1)}</h3>
+                      {draft.traceRounds.length > 1 && (
+                        <Button type="button" variant="ghost" size="sm" data-testid={`button-studio-remove-round-${r}`}
+                          onClick={() => change((d) => ({ ...d, traceRounds: d.traceRounds.filter((_, i) => i !== r) }))}>
+                          {t.kidsStudio.removeRound}
+                        </Button>
+                      )}
+                    </div>
+                    <StudioTraceRound character={character} index={r} language={draft.language}
+                      hasProblem={problems.some((p) => p.round === r + 1)}
+                      onChoose={(chosen) => change((d) => ({ ...d, traceRounds: d.traceRounds.map((c, i) => (i === r ? chosen : c)) }))} />
+                  </section>
+                ))}
+
                 {draft.kind === "firstLetter" && draft.rounds.map((round, r) => (
                   <section key={r} className="space-y-2 rounded-lg border p-3" data-testid={`studio-round-${r}`}>
                     <div className="flex items-center justify-between">
@@ -560,10 +606,12 @@ export default function TeacherKidsActivities() {
                 ))}
 
                 {(draft.kind === "count" ? draft.countRounds.length
-                  : draft.kind === "match" ? draft.matchRounds.length : draft.rounds.length) < MAX_STUDIO_ROUNDS && (
+                  : draft.kind === "match" ? draft.matchRounds.length
+                  : draft.kind === "trace" ? draft.traceRounds.length : draft.rounds.length) < MAX_STUDIO_ROUNDS && (
                   <Button type="button" variant="outline" className="w-full h-11" data-testid="button-studio-add-round"
                     onClick={() => change((d) => d.kind === "count" ? { ...d, countRounds: [...d.countRounds, null] }
                       : d.kind === "match" ? { ...d, matchRounds: [...d.matchRounds, emptyMatchRound()] }
+                      : d.kind === "trace" ? { ...d, traceRounds: [...d.traceRounds, null] }
                       : { ...d, rounds: [...d.rounds, emptyRound()] })}>
                     <Plus className="h-4 w-4 mr-2" />{t.kidsStudio.addRound}
                   </Button>
@@ -613,14 +661,20 @@ export default function TeacherKidsActivities() {
             {activities.length === 0 && <p className="text-muted-foreground" data-testid="text-studio-none">{t.kidsStudio.noActivities}</p>}
             {activities.map((row) => {
               const firstPicture = firstPictureOf(row);
+              const firstCharacter = firstCharacterOf(row);
               return (
                 <Card key={row.id} data-testid={`studio-activity-${row.id}`}>
                   <CardContent className="flex items-center gap-3 py-4">
                     {firstPicture && <img src={picturePath(firstPicture)} alt="" className="h-14 w-14 shrink-0" />}
+                    {firstCharacter && (
+                      <span className="flex h-14 w-14 shrink-0 items-center justify-center text-4xl font-extrabold text-violet-500" aria-hidden="true">
+                        {firstCharacter}
+                      </span>
+                    )}
                     <div className="min-w-0 flex-1">
                       <p className="font-semibold truncate" data-testid={`text-studio-title-${row.id}`}>{row.title}</p>
                       <p className="text-sm text-muted-foreground">
-                        {t.kidsStudio.kinds[row.kind === "count" || row.kind === "match" ? row.kind : "firstLetter"]} · {row.form} · {subjectName(t, row.subject)} · {LANGUAGE_NAMES[row.language === "pt" ? "pt" : "en"]} · {t.kidsStudio.rounds(row.rounds.length)}
+                        {t.kidsStudio.kinds[row.kind === "count" || row.kind === "match" || row.kind === "trace" ? row.kind : "firstLetter"]} · {row.form} · {subjectName(t, row.subject)} · {LANGUAGE_NAMES[row.language === "pt" ? "pt" : "en"]} · {t.kidsStudio.rounds(row.rounds.length)}
                       </p>
                     </div>
                     <Button type="button" variant="outline" size="sm" onClick={() => startEditing(row)}
@@ -685,6 +739,7 @@ export default function TeacherKidsActivities() {
             {previewSet && previewStars === null && (
               previewSet.kind === "count" ? <CountObjects set={previewSet} onFinished={setPreviewStars} />
                 : previewSet.kind === "match" ? <MatchPairs set={previewSet} onFinished={setPreviewStars} />
+                : previewSet.kind === "trace" ? <TraceLetter set={previewSet} onFinished={setPreviewStars} />
                 : <LookAndSay set={previewSet} onFinished={setPreviewStars} />
             )}
             {previewStars !== null && (

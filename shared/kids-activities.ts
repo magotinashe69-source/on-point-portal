@@ -11,7 +11,9 @@
  *     apples?", and big number buttons; tap the number.
  *   * "match" (Match the pairs): three pictures and their words, the words in
  *     a mixed order; tap a picture, then its word, to join them.
- * Stars work the same for all three: one per round right first time.
+ *   * "trace" (Trace the letter): one big letter or number; follow it with a
+ *     finger. The shapes and the check are in kids-trace-shapes.ts.
+ * Stars work the same for all four: one per round right first time.
  *
  * Everything that is said or chosen is given per language, because the answer
  * changes with the language: a bus is an "autocarro" in Portuguese, so its first
@@ -29,6 +31,12 @@
  */
 
 import { KIDS_FORMS, subjectEnum } from "./schema";
+// Re-exported, so the screens and tests import the Kids rules from one place.
+export { TRACE_CHARACTERS, isTraceCharacter, traceShape, type TraceCharacter, type TraceStroke } from "./kids-trace-shapes";
+import {
+  distanceToStrokes, isNumberCharacter, isTraceCharacter, pointsAlong, strokesLength, traceShape,
+  type TraceCharacter, type TracePoint, type TraceStroke,
+} from "./kids-trace-shapes";
 
 export type KidsLanguage = "en" | "pt";
 export type InEachLanguage<T> = Record<KidsLanguage, T>;
@@ -84,8 +92,15 @@ export interface MatchRound {
   pairs: MatchPair[];
 }
 
+/** One round of Trace the letter: one character, and what to say about it. */
+export interface TraceRound {
+  character: TraceCharacter;
+  /** "Trace the letter a": said by the Listen button and written above the shape. */
+  instruction: InEachLanguage<string>;
+}
+
 /** The kinds of activity. Each has its own screen; the stars work the same. */
-export type KidsKind = "firstLetter" | "count" | "match";
+export type KidsKind = "firstLetter" | "count" | "match" | "trace";
 
 interface KidsSetBase {
   /** Stored with the stars, so never change one once it is in use. */
@@ -120,7 +135,13 @@ export interface MatchSet extends KidsSetBase {
   rounds: MatchRound[];
 }
 
-export type KidsSet = LetterSet | CountSet | MatchSet;
+/** Trace the letter: one letter or number a round, followed with a finger. */
+export interface TraceSet extends KidsSetBase {
+  kind: "trace";
+  rounds: TraceRound[];
+}
+
+export type KidsSet = LetterSet | CountSet | MatchSet | TraceSet;
 
 // --- The words ---
 //
@@ -276,6 +297,94 @@ function matchRound(...pictures: KidsPicture[]): MatchRound {
   return { pairs: pictures.map((picture) => ({ picture, word: { en: WORDS[picture].en.word, pt: WORDS[picture].pt.word } })) };
 }
 
+// --- Tracing ---
+//
+// The child's line is a list of strokes (finger down to finger up), as
+// points in the same 100 x 100 box as the shape. Whether a mouse, a finger
+// or a pen drew it makes no difference here.
+//
+// The check is deliberately generous, for small fingers:
+//   * COVERED: points every TRACE_SPACING along the shape; each counts as
+//     covered when the child's line passed within TRACE_REACH of it. When
+//     EVERY part of the shape (each stroke: the stem of a "d" as well as its
+//     circle) is covered enough (TRACE_PASS_COVERED), the round is done.
+//     Counting only the whole would pass a "d" with no stem.
+//   * ON THE SHAPE: most of the child's own line (TRACE_ON_SHAPE) must be
+//     near the shape. Without this, colouring in the whole box would cover
+//     the shape by luck and pass.
+//   * NOT TOO MUCH: a line far longer than the shape (TRACE_MOST_INK times)
+//     is a scribble too, however much of it happens to be near.
+// Stroke order and direction do not matter, and the finger may be lifted.
+// The price of being generous: a shape whose outline nearly matches counts
+// too ("c" traced round an "o", "3" or "0" over an "8", "v" over a "w").
+// All the numbers are here, so they are easy to loosen or tighten.
+
+export const TRACE_SPACING = 3;
+export const TRACE_REACH = 12;
+export const TRACE_PASS_COVERED = 0.75;
+export const TRACE_NEAR = 15;
+export const TRACE_ON_SHAPE = 0.6;
+export const TRACE_MOST_INK = 3;
+/** A line shorter than this is a tap, not a scribble: never told to try again. */
+export const TRACE_LEAST_INK = 20;
+
+export type TraceVerdict = "done" | "keepGoing" | "tryAgain";
+
+export interface TraceResult {
+  /** 0 to 1: how much of the whole shape the line has covered. */
+  covered: number;
+  /** 0 to 1: how much of the LEAST covered part (stroke) is covered. This decides "done". */
+  leastPart: number;
+  /** 0 to 1: how much of the child's line is near the shape. */
+  onShape: number;
+  /** How long the child's line is, compared with the shape. */
+  inkRatio: number;
+  verdict: TraceVerdict;
+}
+
+/**
+ * How well a child's line follows a character. Asked each time the finger
+ * lifts: "done" celebrates, "keepGoing" leaves the line for more, and
+ * "tryAgain" (a scribble) wipes it. The screen and the tests both ask this.
+ */
+export function checkTrace(character: TraceCharacter, drawn: TraceStroke[]): TraceResult {
+  const shape = traceShape(character);
+  const lines = drawn.filter((stroke) => stroke.length > 0);
+  const checkpoints = pointsAlong(shape, TRACE_SPACING);
+  const isCovered = (p: TracePoint) => lines.length > 0 && distanceToStrokes(p, lines) <= TRACE_REACH;
+  const covered = checkpoints.filter(isCovered).length / checkpoints.length;
+  const leastPart = Math.min(...shape.map((stroke) => {
+    const points = pointsAlong([stroke], TRACE_SPACING);
+    return points.filter(isCovered).length / points.length;
+  }));
+  // The child's line, measured every 2 units, so a fast stroke with few points counts fully.
+  const ink = pointsAlong(lines, 2);
+  const onShape = ink.length === 0 ? 0 : ink.filter((p) => distanceToStrokes(p, shape) <= TRACE_NEAR).length / ink.length;
+  const inkLength = strokesLength(lines);
+  const inkRatio = inkLength / strokesLength(shape);
+
+  const scribble = inkLength >= TRACE_LEAST_INK && (onShape < TRACE_ON_SHAPE || inkRatio > TRACE_MOST_INK);
+  const verdict: TraceVerdict = scribble ? "tryAgain"
+    : leastPart >= TRACE_PASS_COVERED ? "done" : "keepGoing";
+  return { covered, leastPart, onShape, inkRatio, verdict };
+}
+
+/** "Trace the letter a" / "Segue a letra a com o dedo", or the same for a number. */
+export function traceInstruction(character: TraceCharacter, language: KidsLanguage): string {
+  const number = isNumberCharacter(character);
+  if (language === "pt") return number ? `Segue o número ${character} com o dedo.` : `Segue a letra ${character} com o dedo.`;
+  return number ? `Trace the number ${character}.` : `Trace the letter ${character}.`;
+}
+
+export const TRACE_INSTRUCTION: InEachLanguage<string> = {
+  en: "Trace each shape with your finger.",
+  pt: "Segue cada forma com o dedo.",
+};
+
+function traceRound(character: TraceCharacter): TraceRound {
+  return { character, instruction: { en: traceInstruction(character, "en"), pt: traceInstruction(character, "pt") } };
+}
+
 // --- The sets ---
 //
 // Two sets from the same sixteen pictures, grouped differently: proof that a
@@ -330,13 +439,21 @@ export const KIDS_SETS: KidsSet[] = [
       matchRound("bus", "car", "house"),
     ],
   },
+  {
+    id: "trace-with-leo-1",
+    kind: "trace",
+    title: { en: "Trace with Leo 1", pt: "Segue com o Leo 1" },
+    instruction: TRACE_INSTRUCTION,
+    rounds: [traceRound("c"), traceRound("o"), traceRound("a"), traceRound("1")],
+  },
 ];
 
-/** The picture on an activity's tile: the first one it shows. */
-export function setPicture(set: KidsSet): KidsPicture {
-  if (set.kind === "count") return set.rounds[0].picture;
-  if (set.kind === "match") return set.rounds[0].pairs[0].picture;
-  return set.rounds[0].cards[0].picture;
+/** What goes on an activity's tile: the first picture it shows, or, for tracing, its first letter. */
+export function setTile(set: KidsSet): { picture: KidsPicture } | { character: TraceCharacter } {
+  if (set.kind === "trace") return { character: set.rounds[0].character };
+  if (set.kind === "count") return { picture: set.rounds[0].picture };
+  if (set.kind === "match") return { picture: set.rounds[0].pairs[0].picture };
+  return { picture: set.rounds[0].cards[0].picture };
 }
 
 export function findKidsSet(id: string): KidsSet | undefined {
@@ -401,6 +518,21 @@ export function problemsWithSet(set: KidsSet): string[] {
       }
       if (round.question.pt.trim().toLowerCase() === round.question.en.trim().toLowerCase()) {
         problems.push(`${where}: the Portuguese question is the English one`);
+      }
+    });
+    return problems;
+  }
+  if (set.kind === "trace") {
+    set.rounds.forEach((round, r) => {
+      const where = `${set.id} round ${r + 1}`;
+      if (!isTraceCharacter(round.character)) {
+        problems.push(`${where}: "${round.character}" has no shape to trace`);
+        return;
+      }
+      for (const language of ["en", "pt"] as const) {
+        if (round.instruction[language] !== traceInstruction(round.character, language)) {
+          problems.push(`${where}: the ${language} instruction is not "${traceInstruction(round.character, language)}"`);
+        }
       }
     });
     return problems;
@@ -591,13 +723,14 @@ interface StudioBase {
 export type StudioActivityDetails =
   | (StudioBase & { kind: "firstLetter"; rounds: { cards: StudioCard[] }[] })
   | (StudioBase & { kind: "count"; rounds: StudioCountRound[] })
-  | (StudioBase & { kind: "match"; rounds: { pairs: StudioMatchPair[] }[] });
+  | (StudioBase & { kind: "match"; rounds: { pairs: StudioMatchPair[] }[] })
+  | (StudioBase & { kind: "trace"; rounds: { character: TraceCharacter }[] });
 
 export type StudioProblemCode =
   | "chooseKind" | "chooseClass" | "chooseSubject" | "chooseLanguage"
   | "noTitle" | "titleTooLong" | "noInstruction" | "instructionTooLong"
   | "noRounds" | "tooManyRounds" | "notFourCards" | "noPicture"
-  | LetterCardProblem | CountRoundProblem | MatchRoundProblem;
+  | "noCharacter" | LetterCardProblem | CountRoundProblem | MatchRoundProblem;
 
 /** A problem, and where it is: round and card count from 1, as a teacher would. */
 export interface StudioProblem {
@@ -651,7 +784,7 @@ export function checkStudioActivity(input: unknown):
   const problems: StudioProblem[] = [];
 
   // No kind at all is Look and say: the only kind there was before counting.
-  const kind = raw.kind === "count" || raw.kind === "match" ? raw.kind
+  const kind = raw.kind === "count" || raw.kind === "match" || raw.kind === "trace" ? raw.kind
     : raw.kind === undefined || raw.kind === null || raw.kind === "firstLetter" ? "firstLetter" : null;
   if (!kind) problems.push({ code: "chooseKind" });
 
@@ -684,6 +817,13 @@ export function checkStudioActivity(input: unknown):
     const question = text(round.question);
     if (kind === "count") for (const code of countRoundProblems(count, choices, question)) problems.push({ code, ...where });
     return { picture: picture as KidsPicture, count, choices, question };
+  });
+
+  // Tracing: one letter or number a round. Its instruction is made from it.
+  const traceRounds = kind !== "trace" ? [] : rawRounds.slice(0, MAX_STUDIO_ROUNDS).map((rawRound, r) => {
+    const character = text((rawRound as { character?: unknown } | null)?.character).toLowerCase();
+    if (!isTraceCharacter(character)) problems.push({ code: "noCharacter", round: r + 1 });
+    return { character: character as TraceCharacter };
   });
 
   // Matching: three pictures, each with its word, a round.
@@ -725,6 +865,7 @@ export function checkStudioActivity(input: unknown):
   const base = { form, subject, language, title, instruction };
   if (kind === "count") return { ok: true, details: { ...base, kind, rounds: countRounds } };
   if (kind === "match") return { ok: true, details: { ...base, kind, rounds: matchRounds } };
+  if (kind === "trace") return { ok: true, details: { ...base, kind, rounds: traceRounds } };
   return { ok: true, details: { ...base, kind, rounds } };
 }
 
@@ -758,6 +899,16 @@ export function studioActivityToSet(id: number, details: StudioActivityDetails):
       kind: "count",
       rounds: details.rounds.map((round) => ({
         picture: round.picture, count: round.count, choices: round.choices, question: both(round.question),
+      })),
+    };
+  }
+  if (details.kind === "trace") {
+    return {
+      ...base,
+      kind: "trace",
+      rounds: details.rounds.map((round) => ({
+        character: round.character,
+        instruction: both(traceInstruction(round.character, details.language)),
       })),
     };
   }

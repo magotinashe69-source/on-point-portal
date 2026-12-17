@@ -431,6 +431,7 @@ async function main() {
     { what: "the Kids studio", path: "/teacher/kids-activities", says: pt.kidsStudio.newTitle, notSays: en.kidsStudio.newTitle },
     { what: "the Kids studio's kinds", path: "/teacher/kids-activities", says: pt.kidsStudio.kinds.count, notSays: en.kidsStudio.kinds.count },
     { what: "the Kids studio's matching kind", path: "/teacher/kids-activities", says: pt.kidsStudio.kinds.match, notSays: en.kidsStudio.kinds.match },
+    { what: "the Kids studio's tracing kind", path: "/teacher/kids-activities", says: pt.kidsStudio.kinds.trace, notSays: en.kidsStudio.kinds.trace },
   ]);
 
   // --- As the parent ---
@@ -460,6 +461,7 @@ async function main() {
     { what: "the counting game", path: "/kids/play/count-with-leo-1", says: "Quantas maçãs?", notSays: "How many apples?" },
     // The matching game's words are the built-in set's own Portuguese.
     { what: "the matching game", path: "/kids/play/match-with-leo-1", says: "gato", notSays: "dog" },
+    { what: "the tracing game", path: "/kids/play/trace-with-leo-1", says: "Segue a letra c com o dedo.", notSays: "Trace the letter c." },
   ]);
 
   // The checks below start from this tab's sign-in page, which sends on anyone

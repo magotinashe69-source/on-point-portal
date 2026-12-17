@@ -18,6 +18,7 @@ import { KidsShell } from "@/components/kids/KidsShell";
 import { LookAndSay } from "@/components/kids/LookAndSay";
 import { CountObjects } from "@/components/kids/CountObjects";
 import { MatchPairs } from "@/components/kids/MatchPairs";
+import { TraceLetter } from "@/components/kids/TraceLetter";
 import { Leo } from "@/components/kids/Leo";
 
 type Finish = { stars: number; finishId: string; saved: "saving" | "saved" | "failed" };
@@ -101,6 +102,7 @@ export default function KidsPlay() {
         // Each kind of activity has its own screen; the stars work the same.
         set.kind === "count" ? <CountObjects key={game} set={set} onFinished={finished} />
           : set.kind === "match" ? <MatchPairs key={game} set={set} onFinished={finished} />
+          : set.kind === "trace" ? <TraceLetter key={game} set={set} onFinished={finished} />
           : <LookAndSay key={game} set={set} onFinished={finished} />
       )}
     </KidsShell>

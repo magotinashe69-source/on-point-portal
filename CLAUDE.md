@@ -1625,8 +1625,9 @@ classes is sent to `/kids` instead of the normal home screen (`StudentHome` in
   `problemsWithSet()`. Pure.
 - `client/src/components/kids/` — `KidsShell` (its own theme and the top bar:
   Home, My lessons, stars, avatar with language and Sign out), `Leo` (the lion,
-  three moods, CSS only), `LookAndSay`, `CountObjects` and `MatchPairs` (the
-  three games), `ActivityParts` (the progress bar and Listen row they share).
+  three moods, CSS only), `LookAndSay`, `CountObjects`, `MatchPairs` and
+  `TraceLetter` (the four games), `ActivityParts` (the progress bar and Listen
+  row they share).
 - `client/src/pages/kids/` — home, lessons, play.
 - `client/src/lib/kids-sound.ts` — speech and chimes.
 - `client/public/kids/pictures/` — the 16 built-in pictures, drawn as SVG.
@@ -1636,9 +1637,9 @@ classes is sent to `/kids` instead of the normal home screen (`StudentHome` in
 **A new set is new data, not new code.** A set is rounds of four picture cards;
 each card has a picture, what to say, the choices and the right one, **in each
 language**: a bus is an "autocarro", so its first letter is "a" in Portuguese.
-Three kinds exist: "firstLetter" (Look and say), "count" (Count the objects)
-and "match" (Match the pairs), both below; "tap the picture" would be a new
-kind the same way. Never change a set's `id`: stars are
+Four kinds exist: "firstLetter" (Look and say), "count" (Count the objects),
+"match" (Match the pairs) and "trace" (Trace the letter), the last three
+below; "tap the picture" would be a new kind the same way. Never change a set's `id`: stars are
 stored against it. `npm run check:kids` runs `problemsWithSet()` over every set,
 including that each answer really is the first letter of its word, accents
 removed (árvore → a).
@@ -1713,7 +1714,7 @@ nothing else about it changed.
 
 ### The teacher studio — `/teacher/kids-activities`
 
-A teacher makes a Look and say, Count the objects or Match the pairs activity
+A teacher makes a Look and say, Count the objects, Match the pairs or Trace the letter activity
 for one of their Kids classes by filling in a form, with no coding: the kind,
 class, subject, the activity's language, title, and one to four rounds. Look
 and say also has an instruction and four pictures a round; the other two are
@@ -1883,6 +1884,64 @@ is caught), previews it, saves it; Amara plays it; Zanele changes a word and
 Amara sees it; Zanele removes it. It fails when every match counts as right,
 or when the class check is removed. 116 checks.
 
+### Trace the letter
+
+The fourth game. One big lower-case letter (a-z) or number (0-9) as a thick
+faint guide with a dashed middle line and a green start dot, "Trace the letter
+a." / "Segue a letra a com o dedo." written above it and said by Listen. The
+child drags a finger or the mouse along it and may lift and carry on. Each
+time the finger lifts, the whole line is checked: **done** (Leo cheers, Next),
+**keep going** (the line stays), or **try again** for a scribble (the line is
+wiped). **Start again** wipes it at no cost. Stars: one per round with no try
+again, never fewer than one.
+
+- **Shapes:** `shared/kids-trace-shapes.ts` — all 36 drawn as strokes on a
+  writing grid, from lines and arcs, then fitted into a 100 x 100 box. The
+  first point of the first stroke is the start dot. No font, no library.
+- **The check:** `checkTrace()` in `shared/kids-activities.ts`, used by the
+  screen and the tests. Points every 3 units along the shape count as covered
+  within 12 units of the child's line; done when EVERY stroke is at least 75%
+  covered (so a "d" needs its stem). A scribble is when under 60% of the
+  child's line is within 15 units of the shape, or the line is over three
+  times the shape's length (colouring in the box covers any shape by luck).
+  Direction and stroke order do not matter. All the numbers are together at
+  the top, to loosen or tighten.
+- **The price of being generous:** a shape whose outline nearly matches counts
+  too: a "c" traced round an "o", a "3" or "0" over an "8", a "v" over a "w".
+  They were followed roughly, which is the aim for a small child.
+- **Mouse and finger alike:** Pointer Events, with `touch-none` on the drawing
+  only, so the page does not scroll while a child draws.
+- **Built-in set:** "Trace with Leo 1" (`trace-with-leo-1`): c, o, a, 1.
+- **Studio:** choose "Trace the letter", then tap one of the 36 per round; a
+  small picture of the shape and the words the children hear are shown. The
+  instruction is made from the letter, in the activity's language, so there is
+  nothing to type. Refused: no letter, or anything that is not one of the 36
+  (`noCharacter`). Component `client/src/components/kids/StudioTraceRound.tsx`.
+  On My lessons the tile shows the first letter, big, instead of a picture.
+- **Storage:** no change: `kids_activities.kind` is `"trace"`, the rounds are
+  `{ character }`.
+
+### Proving it — `npm run check:kids-trace`
+
+`script/check-kids-trace.ts`. Without a server: all 36 shapes inside the box;
+a wobbly trace of EVERY shape passes, and one drawn 8 units off the line, the
+wrong way round, or strokes in another order; a random scribble and colouring
+in the whole box are try again on all 36; half of any shape, and a "d" with no
+stem, are keep going; an "l" over an "o" or a "t", an "x" over an "o", a "b"
+over a "d" and an "n" over an "h" do not pass; the instructions in both
+languages; stars 4, 3 and 1; the built-in set and a broken copy; the studio's
+mistakes. With `npm run dev`, made up: teachers Zanele (ECD A), Tafara
+(Stage 1), Musa (Form 1), administrator Rudo, pupils Amara (ECD A) and Kofi
+(ECD B): the same class wall as the other kinds. In a real phone-sized browser,
+drawing through Chrome's own input: Amara traces "Trace with Leo 1" with the
+MOUSE (half the "c" is keep going, Start again, then done) and with a FINGER
+(a scribble is wiped with try again, then a good trace), 3 stars saved over a
+reload, and the Portuguese words; Zanele builds one in the studio, previews it
+by drawing, saves it; Amara traces it; Zanele changes the letter and Amara sees
+it; Zanele removes it. It fails when every trace counts as done, or when the
+class check is removed. 112 checks. `Page.command()` in `script/chrome.ts`
+sends the mouse and touch input.
+
 ### Proving it — `npm run check:kids`
 
 `script/check-kids.ts`. Without a server: every set is playable and right in
@@ -1899,8 +1958,8 @@ connection as a set ends and saves the stars once it returns, plays in
 Portuguese (autocarro, the letter a), and a phone with no Portuguese voice shows
 the words. Rudo signs in to his normal home screen and cannot open Kids; Tino on
 the same phone sees his own stars. Removing a pupil removes their stars.
-(The letter checks run over the Look and say sets only; counting and matching
-have their own.)
+(The letter checks run over the Look and say sets only; counting, matching and
+tracing have their own.)
 
 The card sign-in, with made-up cards: over HTTP, Kofi's card (ECD B) signs him
 in even read in lower case with spaces, an unknown card signs nobody in, and the
@@ -1914,7 +1973,7 @@ camera both lead to the typed login, where Kofi signs in with no "password is
 set" message over the Kids top bar. An unknown card is a gentle try again. The
 page in Portuguese, and Listen in Portuguese. Rudo (Stage 4) scanning there lands
 on his normal home; the scan on the pupil login still signs him in with its
-usual welcome; and his typed sign-in still shows its message. 157 checks.
+usual welcome; and his typed sign-in still shows its message. 159 checks.
 
 ## Classes (forms)
 
@@ -2153,8 +2212,8 @@ the interface changed and the teacher's own words did not. It then walks
 fifteen more screens (the Kids studio among them), checking each says the Portuguese and not the English,
 and follows one server refusal, one form complaint and one marked answer the
 whole way. It also walks the On Point Kids screens as an ECD A child (the
-counting and matching games among them), and the Kids sign-in as nobody.
-102 checks.
+counting, matching and tracing games among them), and the Kids sign-in as nobody.
+106 checks.
 
 The walk is grouped by **who is signed in**, and signs in again before each
 group. The three portals share one browser, and `setSessionRole()` gives a
