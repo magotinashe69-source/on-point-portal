@@ -98,6 +98,11 @@ export function tutorInstruction(form: string, language: TutorLanguage): string 
     "- Do not ask for or mention anyone's name or personal details.",
     "- Use no people's names in the example or anywhere else, not even made-up ones: say \"you\" or \"a friend\" instead.",
     `- Write in ${writeIn}.`,
+    // Pupil pages speak to the child as "você" ("o seu" style), and the AI
+    // does not know if the child is a boy or a girl.
+    ...(language === "pt"
+      ? ['- Speak to the child as "você", in the polite "o seu" style ("Você disse", "o seu bolo"), never as "tu". Use wording that fits a boy or a girl alike (for example "Não faz mal ter dúvidas", not "ficaste preso").']
+      : []),
   ].join("\n");
 }
 
