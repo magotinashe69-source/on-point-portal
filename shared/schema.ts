@@ -768,8 +768,13 @@ export type KidsStarsRow = typeof kidsStars.$inferSelect;
 // the answer, only good for spotting the same answer again.
 // `status` is "pending" while the AI is asked, then "ok" or "failed". A
 // failed try does not count against the limit.
+// `kind`: "explain" (Explain this) or "ask" (a question on the dashboard
+// helper). Each kind has its own limit per learner; the school's limit counts
+// both. An "ask" row has submission_id 0, question_id the subject, and
+// answer_key a fingerprint of the question (the question itself is not kept).
 export const tutorExplanations = pgTable("tutor_explanations", {
   id: serial("id").primaryKey(),
+  kind: text("kind").notNull().default("explain"),
   studentId: integer("student_id").notNull().references(() => students.id),
   catDay: text("cat_day").notNull(),
   submissionId: integer("submission_id").notNull(),

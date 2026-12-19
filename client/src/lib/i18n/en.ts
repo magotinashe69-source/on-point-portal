@@ -1011,6 +1011,18 @@ export const en = {
     left: (n: number) => (n === 1 ? "You can ask for 1 more explanation today." : `You can ask for ${n} more explanations today.`),
     noneLeft: "No explanations left today. You can ask again tomorrow.",
     aiNote: "Written by an AI helper. If something does not look right, ask your teacher.",
+
+    // The helper on the dashboard.
+    helperHello: "Hi! Do you need help? Do you have a question?",
+    helperOpen: "Ask the homework helper a question",
+    helperHeading: "Ask the homework helper",
+    pickSubject: "Pick a subject",
+    yourQuestion: "Your question",
+    questionPlaceholder: "Type your question here",
+    ask: "Ask",
+    askAnother: "Ask another question",
+    questionsLeft: (n: number) => (n === 1 ? "You can ask 1 more question today." : `You can ask ${n} more questions today.`),
+    noQuestionsLeft: "No questions left today. You can ask again tomorrow.",
   },
 
   /** The parent's own screens, beyond the dashboard. */

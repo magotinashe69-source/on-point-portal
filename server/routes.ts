@@ -38,9 +38,12 @@ import { buildClassReportCards, boundaries as reportBoundaries, termKeyFor } fro
 import { validateBoundaries, sortBoundaries, type GradeBoundary } from "@shared/report-card";
 // Offline hand-in: deciding what time a piece of work was really finished.
 import { resolveCompletedAt } from "@shared/offline";
-import { answerAsWords, isTutorForm, scrubPersonalDetails, TUTOR_DAILY_LIMIT, type TutorQuestion } from "@shared/tutor";
+import {
+  answerAsWords, isTutorForm, scrubPersonalDetails, scrubPhoneNumbers, tutorSubjects,
+  TUTOR_ASK_DAILY_LIMIT, TUTOR_DAILY_LIMIT, TUTOR_QUESTION_MAX, TUTOR_QUESTION_MIN, type TutorQuestion,
+} from "@shared/tutor";
 import { subjectLabel } from "@shared/weekly-report";
-import { answerFingerprint, explainWithLimits, explanationsLeft, tutorSwitchedOn } from "./tutor";
+import { answerFingerprint, askWithLimits, explainWithLimits, explanationsLeft, questionsLeft, tutorSwitchedOn } from "./tutor";
 import {
   validateBankQuestion, isDifficulty, isBankType,
   type BankType, type Difficulty,
@@ -4193,13 +4196,17 @@ export async function registerRoutes(
     return student;
   }
 
-  /** Is the tutor on, and how many explanations are left today. */
+  /** Is the tutor on, and how many explanations and dashboard questions are left today. */
   app.get("/api/tutor/status", async (req, res) => {
     try {
       // Checks the login first, through requireTeacherOrStudent( inside tutorPupil.
       const student = await tutorPupil(req, res);
       if (!student) return;
-      res.json({ success: true, available: tutorSwitchedOn(), left: await explanationsLeft(student.id), limit: TUTOR_DAILY_LIMIT });
+      res.json({
+        success: true, available: tutorSwitchedOn(),
+        left: await explanationsLeft(student.id), limit: TUTOR_DAILY_LIMIT,
+        askLeft: await questionsLeft(student.id), askLimit: TUTOR_ASK_DAILY_LIMIT,
+      });
     } catch (error) {
       console.error("Tutor status error:", error);
       res.status(500).json({ success: false, ...say("serverError") });
@@ -4275,6 +4282,56 @@ export async function registerRoutes(
       res.json({ success: true, explanation: outcome.reply, fromEarlier: outcome.fromEarlier, left: outcome.left });
     } catch (error) {
       console.error("Tutor error:", (error as Error)?.name);
+      res.status(500).json({ success: false, ...say("serverError") });
+    }
+  });
+
+  // ─── The homework helper on the dashboard: one schoolwork question ────────
+  //
+  // Same pupils, key and limits as Explain this, with its own 10 a day. The
+  // browser sends only a subject from its class's list, the question and the
+  // language; anything else in the body is dropped. The question goes to the
+  // AI with the child's name, emails and phone numbers taken out. One
+  // question, one answer: no conversation is kept.
+
+  const tutorQuestionSchema = z.object({
+    subject: z.string().max(40),
+    question: z.string().max(2000),
+    language: z.enum(["en", "pt"]).default("en"),
+  });
+
+  app.post("/api/tutor/ask", async (req, res) => {
+    try {
+      // Checks the login first, through requireTeacherOrStudent( inside tutorPupil.
+      const student = await tutorPupil(req, res);
+      if (!student) return;
+      if (!tutorSwitchedOn()) {
+        return res.status(503).json({ success: false, ...say("tutorNotSetUp") });
+      }
+      const asked = tutorQuestionSchema.safeParse(req.body);
+      const question = asked.success ? asked.data.question.trim().replace(/\s+/g, " ") : "";
+      if (!asked.success || !tutorSubjects(student.form).includes(asked.data.subject)
+        || question.length < TUTOR_QUESTION_MIN || question.length > TUTOR_QUESTION_MAX) {
+        return res.status(400).json({ success: false, ...say("tutorQuestionInvalid") });
+      }
+      const { subject, language } = asked.data;
+      const clean = scrubPhoneNumbers(scrubPersonalDetails(question, student.fullName));
+
+      const outcome = await askWithLimits({
+        studentId: student.id,
+        subjectCode: subject,
+        // The same question again (any capitals) is the saved answer, free.
+        questionKey: answerFingerprint(language, `${subject}\n${clean.toLowerCase()}`),
+        ask: { form: student.form, language, subject: subjectLabel(subject), question: clean },
+      });
+      if (!outcome.ok) {
+        const status = outcome.code === "tutorUnavailable" ? 503 : 429;
+        const code = outcome.code === "tutorUnavailable" ? "tutorAskBusy" : outcome.code;
+        return res.status(status).json({ success: false, ...say(code), left: outcome.left });
+      }
+      res.json({ success: true, reply: outcome.reply, fromEarlier: outcome.fromEarlier, left: outcome.left });
+    } catch (error) {
+      console.error("Tutor ask error:", (error as Error)?.name);
       res.status(500).json({ success: false, ...say("serverError") });
     }
   });

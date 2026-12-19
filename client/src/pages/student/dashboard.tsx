@@ -40,6 +40,7 @@ import { useOutbox, useSavedPapers } from "@/hooks/use-offline";
 import { recentlySent } from "@/lib/outbox";
 import { removePaper } from "@/lib/offline-db";
 import { TodaysLessons } from "@/components/TodaysLessons";
+import { TutorHelper } from "@/components/TutorHelper";
 import logoPath from "@assets/logo.webp";
 
 interface EnrichedSubmission {
@@ -206,6 +207,13 @@ export default function StudentDashboard() {
           <h1 className="text-3xl font-bold mb-2">Welcome, {student.fullName}!</h1>
           <p className="text-muted-foreground">{student.form} - ID: {student.studentId}</p>
         </div>
+
+        {/* The homework helper: a friendly owl that invites one schoolwork
+            question. Shows itself only for Stage 3 and up, and only when the
+            school has switched the AI on. */}
+        <ErrorBoundary label="tutor-helper">
+          <TutorHelper form={student.form} />
+        </ErrorBoundary>
 
         {/* Today's live online lessons for this pupil's class, with a Join
             button that works from 10 minutes before the start. */}

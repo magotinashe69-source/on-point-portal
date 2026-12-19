@@ -1693,11 +1693,72 @@ exactly ten times. The school limit. In a real browser: no button under the
 right answer, the explanation, Show the answer, a failure and Try again, Try
 the homework again, Portuguese. **The key is in none of the replies, the
 server's log or the page and its scripts.** It fails when the class check,
-the daily limit or the name scrubbing is removed. 78 checks.
+the daily limit or the name scrubbing is removed. The dashboard helper's checks
+are in the same run (below). 144 checks.
 
 `npm run tutor:try` asks the REAL AI once, with a made-up question (Stage 4
 fractions; `--pt`, `--form1`), using the key in `.env`, and prints the reply.
-It costs a fraction of a cent.
+`--ask` sends a dashboard question instead; `--off-topic` sends "What is your
+favourite football team?" and fails unless it comes back off topic, with no
+example, pointing back to schoolwork. Each costs a fraction of a cent.
+
+### The homework helper on the dashboard (Stage 3 and up)
+
+A friendly owl near the top of `/student/dashboard`
+(`client/src/components/TutorHelper.tsx`, drawn in SVG, no picture file) says
+**"Hi! Do you need help? Do you have a question?"** ("Olá! Precisa de ajuda?
+Tem alguma pergunta?"). Tapping it opens a panel: pick a subject, type ONE
+question (3-300 letters), **Ask**. The answer is short, with a fun example and
+a cheerful line; **Ask another question** clears the box. It is the same
+tutor, not a second AI system: the same model, key, table, limits code and
+teaching style, through one shared call (`callClaude()` in `server/tutor.ts`).
+
+- **Not a chat.** One question, one answer, nothing remembered between them.
+  The instruction is `askInstruction()` in `shared/tutor.ts`: schoolwork only;
+  an off-topic question comes back `onTopic: false` with a kind redirect and a
+  school question to try instead (no example); it never asks anything
+  personal, never makes facts up (says so and suggests the teacher), does not
+  do the homework for them, and tells a child who writes about being hurt or
+  unsafe to tell a teacher or trusted adult today. **The school is NOT
+  alerted** when that happens; that would be a later brick.
+- **Subjects:** Stage 3-6 Maths, English, Science; Forms 1-2 all twelve
+  (`tutorSubjects()`). The server refuses any other (`tutorQuestionInvalid`).
+- **What the AI is sent:** the class level (for the age), the subject, and the
+  question inside `<child_question>`, with the child's names, any email and
+  any phone number (9+ digits, `scrubPhoneNumbers()`) replaced. The browser
+  sends only subject, question and language; anything else is dropped.
+- **Who:** the same `tutorPupil()` as Explain this. The owl only shows for
+  Stage 3 and up AND when a key is set.
+- **Cost:** 10 questions per learner per CAT day (`TUTOR_ASK_DAILY_LIMIT`),
+  counted apart from the 10 explanations; the school's 300 counts both. The
+  same question again (any capitals) is the saved answer, free; a failure
+  ("busy right now", `tutorAskBusy`) does not count. Rows are in
+  `tutor_explanations` with `kind = 'ask'`, submission 0, the subject as
+  question id and a fingerprint of the question: the question is not kept.
+  `kind` was added at start-up (`TUTOR_EXPLANATIONS_ADDED_COLUMNS`), default
+  `'explain'`, which is what every older row was.
+- `POST /api/tutor/ask`; `GET /api/tutor/status` also returns `askLeft` and
+  `askLimit`.
+
+In `check:tutor`: the instruction's rules; the subjects per class; a phone
+number scrubbed but a maths sum not; signed out 401, Amara and Chipo 403; a
+subject not in her class, a made-up one, an empty and a too-long question each
+refused with nothing sent. **Chiedza asks a question containing her full name,
+a phone number and an email, with extra fields claiming another class and
+pupil: the AI receives exactly `Subject: Science` and the question with
+`[name]`, `[number]` and `[email]` in their places, her own class's
+instruction, and nothing else.** The same question in capitals is free. **"What
+is your favourite football team?" goes with the steer-back rule and comes back
+as a kind redirect with no example.** Portuguese. Failing, garbled, refusing
+and slow AI: the kind message, nothing counted. Tatenda (Form 1, Physics):
+eight, five at once (exactly two work), the 11th refused, the AI asked exactly
+ten times, and his ten explanations untouched. The school limit counts
+questions. In a real browser: the owl and its hello, the panel closed until
+tapped, three subjects, Ask disabled until ready, an answer, an off-topic
+redirect (the same question as over HTTP, so free), a failure and Try again
+keeping the question, the count left, the Portuguese hello; Amara (ECD A)
+sees no owl. It fails when the class check, the question limit or the name
+and phone scrubbing are removed.
 
 ## On Point Kids (ECD A, ECD B, Stage 1, Stage 2)
 

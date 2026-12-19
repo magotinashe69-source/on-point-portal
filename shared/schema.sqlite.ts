@@ -384,6 +384,7 @@ export const kidsStars = sqliteTable("kids_stars", {
 // The AI tutor's explanations. See the PostgreSQL version in schema.ts.
 export const tutorExplanations = sqliteTable("tutor_explanations", {
   id: integer("id").primaryKey({ autoIncrement: true }),
+  kind: text("kind").notNull().default("explain"),
   studentId: integer("student_id").notNull().references(() => students.id),
   catDay: text("cat_day").notNull(),
   submissionId: integer("submission_id").notNull(),
@@ -717,6 +718,7 @@ CREATE TABLE IF NOT EXISTS kids_stars (
 CREATE INDEX IF NOT EXISTS kids_stars_by_pupil ON kids_stars (student_id);
 CREATE TABLE IF NOT EXISTS tutor_explanations (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL DEFAULT 'explain',
   student_id INTEGER NOT NULL,
   cat_day TEXT NOT NULL,
   submission_id INTEGER NOT NULL,

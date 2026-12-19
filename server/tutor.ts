@@ -1,6 +1,8 @@
 /**
- * "Explain this", the AI tutor: the server half. The rules and the exact
- * instruction text are in shared/tutor.ts.
+ * The AI tutor, the server half: "Explain this" on a marked homework question,
+ * and the homework helper on the dashboard ("ask"). The rules and the exact
+ * instruction texts are in shared/tutor.ts. Both go through the same call to
+ * the AI and the same limits below.
  *
  * THE API KEY LIVES HERE AND NOWHERE ELSE. It is read from ANTHROPIC_API_KEY
  * in this one file and handed only to Anthropic's library, which sends it to
@@ -21,8 +23,9 @@ import { z } from "zod/v4";
 import { storage } from "./storage";
 import { streakToday } from "./streaks";
 import {
-  TUTOR_DAILY_LIMIT, TUTOR_MODEL, TUTOR_PART_MAX, TUTOR_SCHOOL_DAILY_LIMIT,
-  tutorInstruction, tutorRequest, type TutorQuestion, type TutorReply,
+  TUTOR_ASK_DAILY_LIMIT, TUTOR_DAILY_LIMIT, TUTOR_MODEL, TUTOR_PART_MAX, TUTOR_SCHOOL_DAILY_LIMIT,
+  askInstruction, askRequest, tutorInstruction, tutorRequest,
+  type AskReply, type TutorAsk, type TutorKind, type TutorQuestion, type TutorReply,
 } from "@shared/tutor";
 
 /**
@@ -60,7 +63,7 @@ function claude(key: string): Anthropic {
   return client;
 }
 
-/** The shape the AI must answer in: the five parts the screen shows. */
+/** The shape "Explain this" must answer in: the five parts the screen shows. */
 const ReplySchema = z.object({
   explanation: z.string(),
   example: z.string(),
@@ -69,35 +72,53 @@ const ReplySchema = z.object({
   encouragement: z.string(),
 });
 
-/** A reply is only shown if every part is there and none has run on far too long. */
+/** The shape a dashboard question must answer in. */
+const AskSchema = z.object({
+  onTopic: z.boolean(),
+  answer: z.string(),
+  example: z.string(),
+  encouragement: z.string(),
+});
+
+const filled = (part: unknown) => typeof part === "string" && part.trim() !== "" && part.length <= TUTOR_PART_MAX;
+
+/** An explanation is only shown if every part is there and none has run on far too long. */
 function usableReply(reply: TutorReply | null | undefined): reply is TutorReply {
   if (!reply) return false;
-  return Object.values(reply).every((part) => typeof part === "string" && part.trim() !== "" && part.length <= TUTOR_PART_MAX);
+  return Object.values(reply).every(filled);
+}
+
+/** A question's answer needs its words and encouragement; the example may be empty (off topic). */
+function usableAskReply(reply: AskReply | null | undefined): reply is AskReply {
+  if (!reply || typeof reply.onTopic !== "boolean") return false;
+  return filled(reply.answer) && filled(reply.encouragement) && typeof reply.example === "string" && reply.example.length <= TUTOR_PART_MAX;
 }
 
 /**
- * Ask the AI once. Never throws: anything that goes wrong is just "no reply".
- * Exported only for `npm run tutor:try`; the app goes through explainWithLimits.
+ * Ask the AI once, for either use. Never throws: anything that goes wrong is
+ * just "no reply".
  */
-export async function askClaude(question: TutorQuestion): Promise<TutorReply | null> {
+async function callClaude<T>(
+  system: string, request: string, schema: z.ZodType<T>, usable: (reply: T | null | undefined) => boolean,
+): Promise<T | null> {
   const key = apiKey();
   if (!key) return null;
   try {
     const response = await claude(key).messages.parse({
       model: TUTOR_MODEL,
-      // Room for its short thinking and a reply under 150 words.
+      // Room for its short thinking and a reply under 90 words.
       max_tokens: 2000,
-      system: tutorInstruction(question.form, question.language),
-      messages: [{ role: "user", content: tutorRequest(question) }],
-      // Low effort: a short explanation for a child needs little thinking, and costs less.
-      output_config: { effort: "low", format: zodOutputFormat(ReplySchema) },
+      system,
+      messages: [{ role: "user", content: request }],
+      // Low effort: a short answer for a child needs little thinking, and costs less.
+      output_config: { effort: "low", format: zodOutputFormat(schema) },
     });
     if (response.stop_reason !== "end_turn") {
       console.warn(`[tutor] the AI stopped early (${response.stop_reason})`);
       return null;
     }
-    const reply = response.parsed_output;
-    if (!usableReply(reply)) {
+    const reply = response.parsed_output as T | null;
+    if (!usable(reply)) {
       console.warn("[tutor] the AI's reply was not in the expected shape");
       return null;
     }
@@ -111,58 +132,110 @@ export async function askClaude(question: TutorQuestion): Promise<TutorReply | n
   }
 }
 
-/** A fingerprint of an answer, to spot the same one again without storing it. */
+/**
+ * One explanation from the AI. Exported only for `npm run tutor:try`; the app
+ * goes through explainWithLimits.
+ */
+export function askClaude(question: TutorQuestion): Promise<TutorReply | null> {
+  return callClaude(tutorInstruction(question.form, question.language), tutorRequest(question), ReplySchema, usableReply);
+}
+
+/**
+ * One answer to a dashboard question. Exported only for `npm run tutor:try`;
+ * the app goes through askWithLimits.
+ */
+export function askClaudeQuestion(ask: TutorAsk): Promise<AskReply | null> {
+  return callClaude(askInstruction(ask.form, ask.language), askRequest(ask), AskSchema, usableAskReply);
+}
+
+/** A fingerprint of an answer or a question, to spot the same one again without storing it. */
 export function answerFingerprint(language: string, answer: string): string {
   return createHash("sha256").update(`${language}\n${answer}`).digest("hex").slice(0, 32);
 }
 
-/** How many explanations this learner has left today. */
-export async function explanationsLeft(studentId: number): Promise<number> {
-  const used = await storage.countTutorRequests(streakToday(), studentId);
-  return Math.max(0, TUTOR_DAILY_LIMIT - used);
+const DAILY_LIMIT: Record<TutorKind, number> = { explain: TUTOR_DAILY_LIMIT, ask: TUTOR_ASK_DAILY_LIMIT };
+
+/** How many of this kind the learner has left today. */
+async function leftToday(kind: TutorKind, studentId: number): Promise<number> {
+  const used = await storage.countTutorRequests(streakToday(), studentId, undefined, kind);
+  return Math.max(0, DAILY_LIMIT[kind] - used);
 }
 
-export type ExplainOutcome =
-  | { ok: true; reply: TutorReply; fromEarlier: boolean; left: number }
-  | { ok: false; code: "tutorDailyLimit" | "tutorSchoolLimit" | "tutorUnavailable"; left: number };
+/** How many explanations this learner has left today. */
+export function explanationsLeft(studentId: number): Promise<number> {
+  return leftToday("explain", studentId);
+}
+
+/** How many dashboard questions this learner has left today. */
+export function questionsLeft(studentId: number): Promise<number> {
+  return leftToday("ask", studentId);
+}
+
+type LimitCode = "tutorDailyLimit" | "tutorAskDailyLimit" | "tutorSchoolLimit" | "tutorUnavailable";
+export type LimitedOutcome<T> =
+  | { ok: true; reply: T; fromEarlier: boolean; left: number }
+  | { ok: false; code: LimitCode; left: number };
+export type ExplainOutcome = LimitedOutcome<TutorReply>;
+export type AskOutcome = LimitedOutcome<AskReply>;
 
 /**
- * One explanation, within the limits.
+ * One request to the AI, within the limits. Used by both kinds.
  *
  * The request is written down FIRST and counted SECOND. Each request then
  * counts only the requests up to and including its own row, so two taps
  * arriving together agree on which came first, and the limit cannot be passed
  * by tapping fast. A request over the limit is taken back; one that fails is
- * marked "failed", and neither counts.
+ * marked "failed", and neither counts. The learner's limit counts their own
+ * kind only; the school's counts both.
  */
-export async function explainWithLimits(args: {
-  studentId: number; submissionId: number; questionId: string; answerKey: string; question: TutorQuestion;
-}): Promise<ExplainOutcome> {
+async function withLimits<T>(args: {
+  kind: TutorKind; studentId: number; submissionId: number; questionId: string; answerKey: string;
+  ask: () => Promise<T | null>;
+}): Promise<LimitedOutcome<T>> {
+  const { kind, studentId } = args;
   const catDay = streakToday();
 
-  // The same question with the same answer: the reply already given, free.
-  const earlier = await storage.findTutorReply(args.studentId, args.submissionId, args.questionId, args.answerKey);
+  // The same question again: the reply already given, free.
+  const earlier = await storage.findTutorReply(kind, studentId, args.submissionId, args.questionId, args.answerKey);
   if (earlier?.reply) {
-    return { ok: true, reply: JSON.parse(earlier.reply) as TutorReply, fromEarlier: true, left: await explanationsLeft(args.studentId) };
+    return { ok: true, reply: JSON.parse(earlier.reply) as T, fromEarlier: true, left: await leftToday(kind, studentId) };
   }
 
   const row = await storage.startTutorRequest({
-    studentId: args.studentId, catDay, submissionId: args.submissionId, questionId: args.questionId, answerKey: args.answerKey,
+    kind, studentId, catDay, submissionId: args.submissionId, questionId: args.questionId, answerKey: args.answerKey,
   });
-  if ((await storage.countTutorRequests(catDay, args.studentId, row.id)) > TUTOR_DAILY_LIMIT) {
+  if ((await storage.countTutorRequests(catDay, studentId, row.id, kind)) > DAILY_LIMIT[kind]) {
     await storage.deleteTutorRequest(row.id);
-    return { ok: false, code: "tutorDailyLimit", left: 0 };
+    return { ok: false, code: kind === "ask" ? "tutorAskDailyLimit" : "tutorDailyLimit", left: 0 };
   }
   if ((await storage.countTutorRequests(catDay, null, row.id)) > schoolDailyLimit()) {
     await storage.deleteTutorRequest(row.id);
-    return { ok: false, code: "tutorSchoolLimit", left: await explanationsLeft(args.studentId) };
+    return { ok: false, code: "tutorSchoolLimit", left: await leftToday(kind, studentId) };
   }
 
-  const reply = await askClaude(args.question);
+  const reply = await args.ask();
   if (!reply) {
     await storage.finishTutorRequest(row.id, "failed", null);
-    return { ok: false, code: "tutorUnavailable", left: await explanationsLeft(args.studentId) };
+    return { ok: false, code: "tutorUnavailable", left: await leftToday(kind, studentId) };
   }
   await storage.finishTutorRequest(row.id, "ok", JSON.stringify(reply));
-  return { ok: true, reply, fromEarlier: false, left: await explanationsLeft(args.studentId) };
+  return { ok: true, reply, fromEarlier: false, left: await leftToday(kind, studentId) };
+}
+
+/** One explanation of a marked homework question, within the limits. */
+export function explainWithLimits(args: {
+  studentId: number; submissionId: number; questionId: string; answerKey: string; question: TutorQuestion;
+}): Promise<ExplainOutcome> {
+  return withLimits({ ...args, kind: "explain", ask: () => askClaude(args.question) });
+}
+
+/**
+ * One dashboard question, within the limits. Stored with submission 0 and the
+ * subject as the "question", and a fingerprint of the question as its key.
+ */
+export function askWithLimits(args: { studentId: number; subjectCode: string; questionKey: string; ask: TutorAsk }): Promise<AskOutcome> {
+  return withLimits({
+    kind: "ask", studentId: args.studentId, submissionId: 0, questionId: args.subjectCode, answerKey: args.questionKey,
+    ask: () => askClaudeQuestion(args.ask),
+  });
 }

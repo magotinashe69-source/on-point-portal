@@ -162,13 +162,16 @@ export const SERVER_TEXT = {
 
   // --- "Explain this", the AI tutor ---
   tutorPupilsOnly: "Explain this is for pupils, on their own homework.",
-  tutorNotForYourClass: "Explain this is for pupils in Stage 3 and up.",
+  tutorNotForYourClass: "The homework helper is for pupils in Stage 3 and up.",
   tutorNotSetUp: "The homework helper is not switched on yet.",
   tutorWorkNotFound: "That homework question was not found.",
   tutorNotMarkedYet: "This homework has not been marked yet. Explain this opens once it has.",
   tutorDailyLimit: "You have used all your explanations for today. You can ask again tomorrow.",
   tutorSchoolLimit: "The homework helper has helped a lot of pupils today. Try again tomorrow.",
   tutorUnavailable: "The homework helper is busy right now. Read your teacher's feedback and try again a little later.",
+  tutorAskBusy: "The homework helper is busy right now. Please try again in a little while.",
+  tutorAskDailyLimit: "You have asked all your questions for today. You can ask again tomorrow.",
+  tutorQuestionInvalid: "Pick a subject and type a short question (up to 300 letters).",
   kidsUnknownSet: "That activity was not found.",
   kidsImpossibleStars: "That is not a number of stars this activity can give.",
   kidsFinishNotYours: "That finished activity belongs to another pupil.",

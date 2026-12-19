@@ -44,6 +44,7 @@ import {
 // The Question Bank's shapes and rules are pure, so they live in shared/.
 import type { OnlineLessonDetails } from "@shared/online-lessons";
 import type { StudioActivityDetails } from "@shared/kids-activities";
+import type { TutorKind } from "@shared/tutor";
 import {
   validateBankQuestion, DEFAULT_BANK_LIMIT,
   type BankFilters, type BankQuestion, type NewBankQuestion,
@@ -220,18 +221,20 @@ export interface IStorage {
   createBlasterBest(row: InsertBlasterBest): Promise<BlasterBest>;
   updateBlasterBest(studentId: number, data: Partial<InsertBlasterBest>): Promise<BlasterBest>;
 
-  // "Explain this", the AI tutor (shared/tutor.ts, server/tutor.ts).
+  // The AI tutor (shared/tutor.ts, server/tutor.ts): "Explain this" and the
+  // dashboard helper. `kind` is "explain" or "ask".
   /** A reply that already worked for this pupil, question and answer, if there is one. */
-  findTutorReply(studentId: number, submissionId: number, questionId: string, answerKey: string): Promise<TutorExplanationRow | undefined>;
+  findTutorReply(kind: TutorKind, studentId: number, submissionId: number, questionId: string, answerKey: string): Promise<TutorExplanationRow | undefined>;
   /** Write down a new request as "pending", before the AI is asked. */
-  startTutorRequest(row: { studentId: number; catDay: string; submissionId: number; questionId: string; answerKey: string }): Promise<TutorExplanationRow>;
+  startTutorRequest(row: { kind: TutorKind; studentId: number; catDay: string; submissionId: number; questionId: string; answerKey: string }): Promise<TutorExplanationRow>;
   /**
    * How many requests on this day, up to and including row `upToId`, still
    * count (not failed): for one pupil, or for the whole school when
-   * `studentId` is null. Counting only up to a row is what lets two requests
-   * arriving together agree on which of them came first.
+   * `studentId` is null; of one kind, or of both when `kind` is left out.
+   * Counting only up to a row is what lets two requests arriving together
+   * agree on which of them came first.
    */
-  countTutorRequests(catDay: string, studentId: number | null, upToId?: number): Promise<number>;
+  countTutorRequests(catDay: string, studentId: number | null, upToId?: number, kind?: TutorKind): Promise<number>;
   finishTutorRequest(id: number, status: "ok" | "failed", reply: string | null): Promise<void>;
   /** Take back a request that was over the limit, so it never counts. */
   deleteTutorRequest(id: number): Promise<void>;
@@ -1370,8 +1373,9 @@ export class DatabaseStorage implements IStorage {
     return updated;
   }
 
-  async findTutorReply(studentId: number, submissionId: number, questionId: string, answerKey: string): Promise<TutorExplanationRow | undefined> {
+  async findTutorReply(kind: TutorKind, studentId: number, submissionId: number, questionId: string, answerKey: string): Promise<TutorExplanationRow | undefined> {
     const [row] = await db.select().from(tutorExplanations).where(and(
+      eq(tutorExplanations.kind, kind),
       eq(tutorExplanations.studentId, studentId),
       eq(tutorExplanations.submissionId, submissionId),
       eq(tutorExplanations.questionId, questionId),
@@ -1381,13 +1385,14 @@ export class DatabaseStorage implements IStorage {
     return row;
   }
 
-  async startTutorRequest(row: { studentId: number; catDay: string; submissionId: number; questionId: string; answerKey: string }): Promise<TutorExplanationRow> {
+  async startTutorRequest(row: { kind: TutorKind; studentId: number; catDay: string; submissionId: number; questionId: string; answerKey: string }): Promise<TutorExplanationRow> {
     const [created] = await db.insert(tutorExplanations).values({ ...row, status: "pending", reply: null }).returning();
     return created;
   }
 
-  async countTutorRequests(catDay: string, studentId: number | null, upToId?: number): Promise<number> {
+  async countTutorRequests(catDay: string, studentId: number | null, upToId?: number, kind?: TutorKind): Promise<number> {
     const conditions = [eq(tutorExplanations.catDay, catDay), ne(tutorExplanations.status, "failed")];
+    if (kind !== undefined) conditions.push(eq(tutorExplanations.kind, kind));
     if (studentId !== null) conditions.push(eq(tutorExplanations.studentId, studentId));
     if (upToId !== undefined) conditions.push(lte(tutorExplanations.id, upToId));
     const [{ count }] = await db.select({ count: sql<number>`count(*)` }).from(tutorExplanations).where(and(...conditions));

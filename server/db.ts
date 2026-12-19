@@ -154,6 +154,7 @@ CREATE INDEX IF NOT EXISTS kids_stars_by_pupil ON kids_stars (student_id);
 -- the daily limit. Must match shared/schema.ts.
 CREATE TABLE IF NOT EXISTS tutor_explanations (
   id SERIAL PRIMARY KEY,
+  kind TEXT NOT NULL DEFAULT 'explain',
   student_id INTEGER NOT NULL,
   cat_day TEXT NOT NULL,
   submission_id INTEGER NOT NULL,
@@ -329,6 +330,13 @@ const KIDS_ACTIVITIES_ADDED_COLUMNS: { name: string; type: string }[] = [
   { name: "kind", type: "TEXT" },
 ];
 
+// Columns added to tutor_explanations after it first shipped. `kind` tells an
+// Explain this row from a dashboard question; rows from before read "explain",
+// which is what they were.
+const TUTOR_EXPLANATIONS_ADDED_COLUMNS: { name: string; type: string }[] = [
+  { name: "kind", type: "TEXT NOT NULL DEFAULT 'explain'" },
+];
+
 // Filled in below depending on which database we use.
 let activeDb: unknown;
 let pgPoolInstance: pg.Pool | undefined;
@@ -377,6 +385,9 @@ if (usePostgres) {
     }
     for (const col of KIDS_ACTIVITIES_ADDED_COLUMNS) {
       await pgPoolInstance!.query(`ALTER TABLE kids_activities ADD COLUMN IF NOT EXISTS ${col.name} ${col.type}`);
+    }
+    for (const col of TUTOR_EXPLANATIONS_ADDED_COLUMNS) {
+      await pgPoolInstance!.query(`ALTER TABLE tutor_explanations ADD COLUMN IF NOT EXISTS ${col.name} ${col.type}`);
     }
     // Columns the app no longer uses (see server/retired-columns.ts).
     for (const { table, column } of RETIRED_COLUMNS) {
@@ -454,6 +465,10 @@ if (usePostgres) {
     }
     for (const col of KIDS_ACTIVITIES_ADDED_COLUMNS) {
       try { await client.execute(`ALTER TABLE kids_activities ADD COLUMN ${col.name} ${col.type}`); }
+      catch { /* column already present */ }
+    }
+    for (const col of TUTOR_EXPLANATIONS_ADDED_COLUMNS) {
+      try { await client.execute(`ALTER TABLE tutor_explanations ADD COLUMN ${col.name} ${col.type}`); }
       catch { /* column already present */ }
     }
     // Columns the app no longer uses (see server/retired-columns.ts). SQLite
